@@ -1,17 +1,19 @@
 # Varsha: module plan (AeroTwin PINNs)
 
-Module: Digital twin (proposed, pending team confirmation)
+Module: Wing-spar beam (Module 2), confirmed with the team on 12 Dec
 
-Goal: build a physics-informed twin of a wing spar that reconstructs the
-structure from a few noisy sensors, tracks stiffness loss over time, and
-raises an alarm when health drops.
+Goal: model a wing spar as a cantilever beam with a physics-informed
+neural network (PINN), then identify its hidden stiffness from a few
+noisy sensors and find out what limits that identification.
 
 Planned work:
-- sensor data simulation (noise, sensor positions)
-- PINN model and physics loss
-- comparison against a plain data-only neural network
-- streaming update of the twin and alarm rule
-- loss-weighting study and robustness test
+- beam reference solution (ground truth) and simulated sensor data
+- exploratory analysis of the beam fields and sensor noise
+- PINN model and physics loss (moment and curvature equations)
+- forward problem: solve the beam with known stiffness
+- inverse problem: learn stiffness from noisy deflection sensors
+- identifiability check with a classical least-squares fit
+- test of adding strain gauges as a second sensor type
 - results tables, figures and a short module write-up
 
 Working method: one small, tested piece per day, committed to this branch.
