@@ -1,0 +1,48 @@
+# Module 4: 2D Flow Past a Cylinder (PINN) Configuration
+# Reference benchmark: Raissi et al. (2019), cylinder_nektar_wake.mat (Re = 100)
+
+seed: 42
+device: "auto"  # "auto", "cuda", or "cpu"
+
+data:
+  mat_path: "data/raw/cylinder_nektar_wake.mat"
+  num_train_samples: 5000      # Sparse (x, y, t, u, v) points for wake reconstruction
+  num_collocation_samples: 5000  # PDE residual collocation points per batch/step
+  normalize_inputs: true
+
+physics:
+  reynolds_number: 100.0
+  lambda1: 1.0                 # Convection multiplier
+  lambda2: 0.01                # Kinematic viscosity nu = 1 / Re
+  inverse_problem: false       # If true, lambda1 and lambda2 are trainable parameters
+  formulation: "streamfunction"  # "streamfunction" (psi, p) or "primitive" (u, v, p)
+
+domain:
+  # Wake region bounds for cylinder_nektar_wake.mat (verified once dataset is loaded)
+  x_min: 1.0
+  x_max: 8.0
+  y_min: -2.0
+  y_max: 2.0
+  t_min: 0.0
+  t_max: 19.9
+
+model:
+  hidden_layers: 8
+  hidden_units: 32             # Compact width suited for RTX 4050 6 GB VRAM
+  activation: "tanh"
+
+training:
+  epochs_adam: 5000
+  lr_adam: 0.001
+  batch_size: 2500             # Keeps peak VRAM well below 6 GB
+  use_lbfgs: true
+  lbfgs_max_iter: 500
+  log_interval: 100
+  checkpoint_dir: "checkpoints/fluid_flow"
+  results_dir: "results/fluid_flow"
+
+loss_weights:
+  data: 1.0
+  pde: 1.0
+  boundary: 0.0                # Enable (> 0) if explicit BC points are supplied
+  initial: 0.0                 # Enable (> 0) if explicit IC points are supplied
