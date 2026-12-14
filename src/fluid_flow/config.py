@@ -50,6 +50,7 @@ class TrainingConfig:
     use_lbfgs: bool = True
     lbfgs_max_iter: int = 500
     log_interval: int = 100
+    checkpoint_interval: int = 1000
     checkpoint_dir: str = "checkpoints/fluid_flow"
     results_dir: str = "results/fluid_flow"
 

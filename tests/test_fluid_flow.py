@@ -7,7 +7,15 @@ import pytest
 import scipy.io
 import torch
 
-from src.fluid_flow.config import DomainConfig, LossWeightsConfig, load_config
+from src.fluid_flow.config import (
+    DataConfig,
+    DomainConfig,
+    FluidFlowConfig,
+    LossWeightsConfig,
+    ModelConfig,
+    TrainingConfig,
+    load_config,
+)
 from src.fluid_flow.data_loader import inspect_dataset, load_cylinder_wake_mat
 from src.fluid_flow.losses import compute_total_loss
 from src.fluid_flow.model import CylinderPINN
@@ -16,6 +24,13 @@ from src.fluid_flow.sampler import (
     sample_collocation_points,
     sample_cylinder_boundary_points,
     sample_training_points,
+)
+from src.fluid_flow.train import (
+    _capture_rng_states,
+    _restore_rng_states,
+    _seed_everything,
+    compute_chunked_full_batch_loss,
+    train_pinn,
 )
 
 
@@ -135,6 +150,50 @@ def test_navier_stokes_exact_analytical_poiseuille() -> None:
     assert torch.allclose(fields.r_v, torch.zeros_like(fields.r_v), atol=1e-6)
 
 
+@pytest.mark.parametrize("formulation", ["streamfunction", "primitive"])
+def test_navier_stokes_exact_analytical_taylor_green(formulation: str) -> None:
+    """Validate unsteady, nonlinear convective, pressure, and viscous terms via 2D Taylor-Green vortex."""
+    nu = 0.05
+
+    class _ExactTaylorGreen(torch.nn.Module):
+        def __init__(self, mode: str) -> None:
+            super().__init__()
+            self.formulation = mode
+            self.lambda1 = torch.tensor(1.0, dtype=torch.float64)
+            self.lambda2 = torch.tensor(nu, dtype=torch.float64)
+
+        def forward(
+            self, x: torch.Tensor, y: torch.Tensor, t: torch.Tensor
+        ) -> torch.Tensor:
+            decay_vel = torch.exp(-2.0 * self.lambda2 * t)
+            decay_p = torch.exp(-4.0 * self.lambda2 * t)
+            p = -0.25 * (torch.cos(2.0 * x) + torch.cos(2.0 * y)) * decay_p
+            if self.formulation == "streamfunction":
+                psi = torch.cos(x) * torch.cos(y) * decay_vel
+                return torch.cat([psi, p], dim=1)
+            u = -torch.cos(x) * torch.sin(y) * decay_vel
+            v = torch.sin(x) * torch.cos(y) * decay_vel
+            return torch.cat([u, v, p], dim=1)
+
+    xs = torch.linspace(0.2, 2.8, 4, dtype=torch.float64)
+    ys = torch.linspace(0.3, 2.7, 4, dtype=torch.float64)
+    ts = torch.linspace(0.0, 3.0, 4, dtype=torch.float64)
+    gx, gy, gt = torch.meshgrid(xs, ys, ts, indexing="ij")
+    x = gx.reshape(-1, 1).requires_grad_(True)
+    y = gy.reshape(-1, 1).requires_grad_(True)
+    t = gt.reshape(-1, 1).requires_grad_(True)
+
+    fields = compute_navier_stokes_residuals(_ExactTaylorGreen(formulation), x, y, t)  # type: ignore[arg-type]
+
+    expected_u = -torch.cos(x) * torch.sin(y) * torch.exp(-2.0 * nu * t)
+    expected_v = torch.sin(x) * torch.cos(y) * torch.exp(-2.0 * nu * t)
+    assert torch.allclose(fields.u, expected_u, atol=1e-12)
+    assert torch.allclose(fields.v, expected_v, atol=1e-12)
+    assert torch.allclose(fields.r_c, torch.zeros_like(fields.r_c), atol=1e-12)
+    assert torch.allclose(fields.r_u, torch.zeros_like(fields.r_u), atol=1e-12)
+    assert torch.allclose(fields.r_v, torch.zeros_like(fields.r_v), atol=1e-12)
+
+
 def test_loss_backward_step_on_available_device() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = CylinderPINN(
@@ -159,3 +218,199 @@ def test_loss_backward_step_on_available_device() -> None:
 
     assert np.isfinite(metrics["loss_total"])
     assert any(p.grad is not None for p in model.parameters())
+
+
+def _make_smoke_config(mat_path: Path, ckpt_dir: Path, epochs_adam: int = 2, use_lbfgs: bool = False) -> FluidFlowConfig:
+    return FluidFlowConfig(
+        seed=123,
+        device="cpu",
+        data=DataConfig(
+            mat_path=str(mat_path),
+            num_train_samples=16,
+            num_collocation_samples=16,
+        ),
+        model=ModelConfig(hidden_layers=2, hidden_units=8),
+        training=TrainingConfig(
+            epochs_adam=epochs_adam,
+            lr_adam=1e-3,
+            batch_size=8,
+            use_lbfgs=use_lbfgs,
+            lbfgs_max_iter=3,
+            log_interval=1,
+            checkpoint_interval=2,
+            checkpoint_dir=str(ckpt_dir),
+            results_dir=str(ckpt_dir / "results"),
+        ),
+    )
+
+
+def test_train_pinn_checkpoint_and_resume(tmp_path: Path) -> None:
+    mat_file = tmp_path / "cylinder_nektar_wake.mat"
+    _write_synthetic_wake_mat(mat_file, n_spatial=10, n_time=4)
+    ckpt_dir = tmp_path / "ckpts"
+
+    cfg_stage1 = _make_smoke_config(mat_file, ckpt_dir, epochs_adam=2, use_lbfgs=False)
+    final_path = train_pinn(cfg_stage1)
+
+    periodic_ckpt = ckpt_dir / "pinn_cylinder_epoch_2.pt"
+    lowest_ckpt = ckpt_dir / "pinn_cylinder_lowest_train_loss.pt"
+    assert final_path.exists()
+    assert periodic_ckpt.exists()
+    assert lowest_ckpt.exists()
+
+    ckpt_data = torch.load(periodic_ckpt, map_location="cpu", weights_only=False)
+    assert {
+        "model_state_dict",
+        "optimizer_state_dict",
+        "epoch",
+        "best_train_loss",
+        "seed",
+        "rng_states",
+        "lb",
+        "ub",
+        "config",
+    }.issubset(ckpt_data.keys())
+    assert ckpt_data["epoch"] == 2
+    assert ckpt_data["seed"] == 123
+
+    # Resume Adam for 2 more epochs
+    cfg_stage2 = _make_smoke_config(mat_file, ckpt_dir, epochs_adam=4, use_lbfgs=False)
+    resumed_path = train_pinn(cfg_stage2, resume_from=periodic_ckpt)
+    resumed_data = torch.load(resumed_path, map_location="cpu", weights_only=False)
+    assert resumed_data["epoch"] == 4
+
+    # L-BFGS-only fine-tuning from Adam checkpoint (chunked full-dataset)
+    lbfgs_path = train_pinn(cfg_stage2, resume_from=lowest_ckpt, lbfgs_only=True)
+    assert lbfgs_path.name == "pinn_cylinder_lbfgs_finetuned.pt"
+    assert lbfgs_path.exists()
+
+
+def test_chunked_lbfgs_uneven_gradient_equivalence() -> None:
+    """Verify sample-weighted chunked loss and gradients match full-batch objective for uneven chunks."""
+    torch.manual_seed(7)
+    model_full = CylinderPINN(
+        lb=(1.0, -2.0, 0.0), ub=(8.0, 2.0, 19.9), hidden_layers=2, hidden_units=8
+    )
+    model_chunked = CylinderPINN(
+        lb=(1.0, -2.0, 0.0), ub=(8.0, 2.0, 19.9), hidden_layers=2, hidden_units=8
+    )
+    model_chunked.load_state_dict(model_full.state_dict())
+
+    weights = LossWeightsConfig(data=1.5, pde=0.7)
+    # Deliberately uneven counts (10 data, 7 collocation) with chunk_size=4 -> [4,4,2] and [4,3]
+    x_d = (torch.rand(10, 1) * 7.0 + 1.0)
+    y_d = (torch.rand(10, 1) * 4.0 - 2.0)
+    t_d = torch.rand(10, 1) * 19.9
+    u_d = torch.randn(10, 1)
+    v_d = torch.randn(10, 1)
+    x_c, y_c, t_c = sample_collocation_points(DomainConfig(), 7, device=torch.device("cpu"), seed=9)
+
+    loss_full, _ = compute_total_loss(model_full, weights, x_d, y_d, t_d, u_d, v_d, x_c, y_c, t_c)
+    loss_full.backward()
+
+    loss_chunked = compute_chunked_full_batch_loss(
+        model_chunked, weights, x_d, y_d, t_d, u_d, v_d, x_c, y_c, t_c, chunk_size=4, backward=True
+    )
+
+    assert torch.allclose(loss_chunked, loss_full.detach(), atol=1e-6)
+    for p_f, p_c in zip(model_full.parameters(), model_chunked.parameters()):
+        if p_f.grad is None:
+            assert p_c.grad is None
+        else:
+            assert p_c.grad is not None
+            assert torch.allclose(p_c.grad, p_f.grad, atol=1e-6)
+
+
+def test_rng_state_save_and_restore() -> None:
+    """Verify Python, NumPy, and PyTorch RNG states restore identically."""
+    import random
+
+    _seed_everything(99)
+    _ = random.random(), np.random.rand(), torch.rand(3)
+    saved = _capture_rng_states()
+
+    expected_py = random.random()
+    expected_np = float(np.random.rand())
+    expected_torch = torch.rand(4)
+
+    # Mutate all RNGs
+    _seed_everything(1)
+    _ = random.random(), np.random.rand(), torch.rand(5)
+
+    _restore_rng_states(saved)
+    assert random.random() == expected_py
+    assert float(np.random.rand()) == expected_np
+    assert torch.equal(torch.rand(4), expected_torch)
+
+
+def test_resume_legacy_checkpoint_without_optimizer_state(tmp_path: Path) -> None:
+    mat_file = tmp_path / "cylinder_nektar_wake.mat"
+    _write_synthetic_wake_mat(mat_file, n_spatial=10, n_time=4)
+    ckpt_dir = tmp_path / "ckpts"
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+
+    cfg = _make_smoke_config(mat_file, ckpt_dir, epochs_adam=2, use_lbfgs=False)
+    ds = load_cylinder_wake_mat(mat_file)
+    lb, ub = ds.bounds
+    model = CylinderPINN(lb=lb, ub=ub, hidden_layers=2, hidden_units=8)
+
+    legacy_path = ckpt_dir / "legacy_adam.pt"
+    torch.save(
+        {
+            "model_state_dict": model.state_dict(),
+            "lb": lb,
+            "ub": ub,
+            "config": cfg,
+            "epoch": 5000,
+        },
+        legacy_path,
+    )
+
+    out_path = train_pinn(cfg, resume_from=legacy_path, lbfgs_only=True)
+    assert out_path.exists()
+
+
+def test_lbfgs_only_requires_resume(tmp_path: Path) -> None:
+    mat_file = tmp_path / "cylinder_nektar_wake.mat"
+    _write_synthetic_wake_mat(mat_file, n_spatial=10, n_time=4)
+    cfg = _make_smoke_config(mat_file, tmp_path / "ckpts")
+
+    with pytest.raises(ValueError, match="requires resume_from"):
+        train_pinn(cfg, resume_from=None, lbfgs_only=True)
+
+
+def test_train_pinn_does_not_save_adam_optimizer_after_lbfgs(tmp_path: Path) -> None:
+    mat_file = tmp_path / "cylinder_nektar_wake.mat"
+    _write_synthetic_wake_mat(mat_file, n_spatial=10, n_time=4)
+    cfg = _make_smoke_config(mat_file, tmp_path / "ckpts", epochs_adam=2, use_lbfgs=True)
+
+    final_path = train_pinn(cfg)
+    ckpt = torch.load(final_path, map_location="cpu", weights_only=False)
+    assert "optimizer_state_dict" not in ckpt
+
+
+def test_lowest_train_loss_matches_post_update_weights(tmp_path: Path) -> None:
+    mat_file = tmp_path / "cylinder_nektar_wake.mat"
+    _write_synthetic_wake_mat(mat_file, n_spatial=10, n_time=4)
+    ckpt_dir = tmp_path / "ckpts"
+    cfg = _make_smoke_config(mat_file, ckpt_dir, epochs_adam=1, use_lbfgs=False)
+
+    train_pinn(cfg)
+    lowest_ckpt = torch.load(
+        ckpt_dir / "pinn_cylinder_lowest_train_loss.pt", map_location="cpu", weights_only=False
+    )
+
+    # Reconstruct exact epoch 1 batch under the same seed and verify recorded loss matches saved weights
+    _seed_everything(cfg.seed)
+    ds = load_cylinder_wake_mat(mat_file)
+    device = torch.device("cpu")
+    x_tr, y_tr, t_tr, u_tr, v_tr = sample_training_points(ds, cfg.data.num_train_samples, device=device, seed=cfg.seed)
+    model = CylinderPINN(lb=lowest_ckpt["lb"], ub=lowest_ckpt["ub"], hidden_layers=2, hidden_units=8)
+    model.load_state_dict(lowest_ckpt["model_state_dict"])
+
+    perm = torch.randperm(x_tr.shape[0], device=device)[: cfg.training.batch_size]
+    x_col, y_col, t_col = sample_collocation_points(cfg.domain, cfg.training.batch_size, device=device, seed=cfg.seed + 1)
+    _, eval_metrics = compute_total_loss(
+        model, cfg.loss_weights, x_tr[perm], y_tr[perm], t_tr[perm], u_tr[perm], v_tr[perm], x_col, y_col, t_col
+    )
+    assert lowest_ckpt["best_train_loss"] == pytest.approx(eval_metrics["loss_total"], abs=1e-6)
