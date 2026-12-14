@@ -7,7 +7,7 @@
 ---
 
 ## 1. Introduction
-Module 4 implements a Physics-Informed Neural Network (PINN) to reconstruct the 2D unsteady incompressible wake flow behind a circular cylinder at Reynolds number $Re = 100$. Using sparse velocity observations $(u, v)$ and the 2D Navier–Stokes governing equations, the model learns both the velocity field $(u, v)$ and the unsupervised pressure field $p$ (up to an additive constant).
+Module 4 implements a **data-assimilated downstream wake reconstruction** Physics-Informed Neural Network (PINN) for 2D unsteady incompressible flow behind a circular cylinder at Reynolds number $Re = 100$. Rather than solving a complete forward cylinder CFD boundary-value problem from scratch, the model reconstructs the velocity field $(u, v)$ and unsupervised pressure field $p$ (up to an additive constant) in the downstream wake using sparse velocity observations $(u, v)$ combined with the 2D Navier–Stokes governing equations.
 
 ---
 
@@ -43,12 +43,14 @@ Module 4 implements a Physics-Informed Neural Network (PINN) to reconstruct the 
   $$r_v = v_t + \lambda_1(u v_x + v v_y) + p_y - \lambda_2(v_{xx} + v_{yy}) = 0$$
 - **Loss & Sampling (`src/fluid_flow/losses.py`, `src/fluid_flow/sampler.py`):**
   - `loss_total = loss_data + loss_pde`, where `loss_data = MSE(u) + MSE(v)` (pressure is unsupervised) and `loss_pde = MSE(r_u) + MSE(r_v)`.
+  - Configured loss weights: `data = 1.0`, `pde = 1.0`, `boundary = 0.0`, `initial = 0.0`.
+  - **Boundary & Initial Conditions:** Cylinder no-slip, inlet/outlet boundary conditions, and $t = 0$ initial conditions are **not** enforced during the reported training runs (`boundary` and `initial` weights are `0.0`).
   - `5,000` uniformly sampled training points and stratified collocation points (`batch_size = 2500` per step).
 
 ---
 
 ## 5. Adam Training Results (5,000 Epochs)
-- **Settings:** `lr = 0.001`, `epochs = 5000`, `batch_size = 2500`
+- **Settings:** `lr = 0.001`, `epochs = 5000`, `batch_size = 2500` (random 2,500-point mini-batches drawn from all 5,000 training observations + resampled 2,500 collocation points per epoch)
 - **Runtime & Memory:** `11m 21s` on RTX 4050 GPU; peak GPU memory `276.46 MB`
 - **Loss Progression:**
   - Epoch `1`: `total = 0.904838` | `data = 0.893183` | `pde = 0.011655`
@@ -58,7 +60,7 @@ Module 4 implements a Physics-Informed Neural Network (PINN) to reconstruct the 
   - Epoch `3500`: `total = 0.018069` | `data = 0.013830` | `pde = 0.004239` *(escaped steady-wake plateau)*
   - Epoch `4000`: `total = 0.010621` | `data = 0.007499` | `pde = 0.003121`
   - Epoch `5000`: `total = 0.005811` | `data = 0.004054` | `pde = 0.001757`
-- **Temporal Variation (`results/fluid_flow/temporal_probes.png`):**
+- **Temporal Variation (`results/fluid_flow/temporal_probes.png` — Adam 5,000-epoch checkpoint, not L-BFGS):**
   - Near wake `(1.99, -0.04)`: `std_t(u)` `0.0599` vs `0.0904` (true); `std_t(v)` `0.3617` vs `0.4061` (true)
   - Mid wake `(3.47, 0.53)`: `std_t(u)` `0.2236` vs `0.2252` (true); `std_t(v)` `0.3519` vs `0.3682` (true)
   - Far wake `(6.02, -0.04)`: `std_t(u)` `0.0524` vs `0.0571` (true); `std_t(v)` `0.3910` vs `0.4031` (true)
@@ -67,7 +69,7 @@ Module 4 implements a Physics-Informed Neural Network (PINN) to reconstruct the 
 
 ## 6. L-BFGS Fine-Tuning Results
 - **Base Checkpoint:** `checkpoints/fluid_flow/pinn_cylinder_best_adam.pt` (Epoch `5000`)
-- **Settings:** `torch.optim.LBFGS(max_iter=500, history_size=50, line_search_fn="strong_wolfe")` on `2,500` data points + `2,500` collocation points
+- **Settings:** `torch.optim.LBFGS(max_iter=500, history_size=50, line_search_fn="strong_wolfe")` on a fixed subset of the first `2,500` training observations and a fixed `2,500`-point collocation batch
 - **Runtime & Memory:** `1m 33s` (`533` closure evaluations); peak GPU memory `279.62 MB`; `0` NaNs/Infs
 - **Loss Progression:**
   - Eval `1`: `total = 0.005552` | `data = 0.003696` | `pde = 0.001856`
@@ -79,11 +81,13 @@ Module 4 implements a Physics-Informed Neural Network (PINN) to reconstruct the 
 
 ## 7. Adam vs. L-BFGS Comparison
 
+> **Note:** Adam and L-BFGS final losses are not directly comparable because Adam trained on random 2,500-point mini-batches across all 5,000 observations, whereas L-BFGS optimized a fixed subset of the first 2,500 observations and a fixed 2,500-point collocation batch.
+
 | Metric | Adam (5,000 Epochs) | L-BFGS (533 Evals) | Improvement |
 |---|---|---|---|
-| Final `loss_total` | `0.005811` | `0.001579` | ~3.7× lower |
-| Final `loss_data` | `0.004054` | `0.000871` | ~4.7× lower |
-| Final `loss_pde` | `0.001757` | `0.000708` | ~2.5× lower |
+| Final `loss_total` | `0.005811` | `0.001579` | Not directly comparable (different training batches) |
+| Final `loss_data` | `0.004054` | `0.000871` | Not directly comparable (different training batches) |
+| Final `loss_pde` | `0.001757` | `0.000708` | Not directly comparable (different training batches) |
 | Mean `rel_l2_u` (5 snapshots) | `0.0520` (`5.20%`) | `0.0316` (`3.16%`) | -2.04 pts |
 | Mean `rel_l2_v` (5 snapshots) | `0.2934` (`29.34%`) | `0.1407` (`14.07%`) | -15.27 pts |
 | Mean `rel_l2_p_centered` (5 snapshots) | `0.3049` (`30.49%`) | `0.1819` (`18.19%`) | -12.30 pts |
@@ -91,6 +95,10 @@ Module 4 implements a Physics-Informed Neural Network (PINN) to reconstruct the 
 ---
 
 ## 8. Five-Snapshot Evaluation Results
+
+> **Evaluation Notes:**
+> - Pressure errors (`rel_l2_p_centered`) are mean-centered independently for each evaluated snapshot, which removes snapshot-wise constant pressure offsets.
+> - Because the same five snapshots (`0, 50, 100, 150, 199`) were used during checkpoint selection and ~0.5% of points overlap with the 5,000 training samples, this five-snapshot evaluation is not a strictly held-out generalization benchmark.
 
 | Snapshot | Time $t$ | `rel_l2_u` (Adam → L-BFGS) | `rel_l2_v` (Adam → L-BFGS) | `rel_l2_p_centered` (Adam → L-BFGS) |
 |---|---|---|---|---|
@@ -126,4 +134,11 @@ Result: **7 passed in 3.33s**
   - `wake_snapshot_100_comparison.png`
   - `wake_snapshot_150_comparison.png`
   - `wake_snapshot_199_comparison.png`
-  - `temporal_probes.png`
+  - `temporal_probes.png` *(generated from `pinn_cylinder_best_adam.pt`)*
+
+---
+
+## 11. Known Limitations and Future Work
+- **Reproducibility in `train.py`:** `src/fluid_flow/train.py` currently runs Adam and L-BFGS in a single script saving `pinn_cylinder.pt`, whereas `pinn_cylinder_best_adam.pt` and `pinn_cylinder_lbfgs.pt` were produced via controlled checkpointed runs; adding `--resume-lbfgs`, periodic best-checkpoint saving, and seeded collocation sampling to `train.py` is planned.
+- **Boundary & Initial Conditions:** Extending the domain upstream to include cylinder no-slip, inlet/outlet BCs, and $t = 0$ ICs with non-zero `boundary` and `initial` loss weights is needed to reduce edge errors at $t = 0.0$ and $t = 19.9$.
+- **L-BFGS Full-Batch & Held-Out Evaluation:** Running L-BFGS on all 5,000 observations, regenerating `temporal_probes.png` for the L-BFGS model, evaluating on unseen snapshots (e.g., `25, 75, 125, 175`) with global pressure centering, and adding an unsteady analytical PDE test (e.g., Taylor–Green vortex) to `tests/test_fluid_flow.py` remain for final submission.
