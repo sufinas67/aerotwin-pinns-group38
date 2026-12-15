@@ -3,11 +3,19 @@
 import argparse
 from pathlib import Path
 
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
-from src.fluid_flow.config import FluidFlowConfig, load_config
+from src.fluid_flow.config import (
+    FluidFlowConfig,
+    ModelConfig,
+    PhysicsConfig,
+    _merge_section,
+    load_config,
+)
 from src.fluid_flow.data_loader import load_cylinder_wake_mat, to_device_tensors
 from src.fluid_flow.model import CylinderPINN
 from src.fluid_flow.physics import predict_velocity_and_pressure
@@ -20,6 +28,23 @@ def _relative_l2(pred: np.ndarray, target: np.ndarray) -> float:
     return float(np.linalg.norm(pred - target) / denom)
 
 
+def _resolve_model_and_physics(
+    ckpt: dict[str, object], fallback_cfg: FluidFlowConfig
+) -> tuple[ModelConfig, PhysicsConfig]:
+    """Restore model and physics settings from checkpoint metadata, falling back to YAML config."""
+    ckpt_cfg = ckpt.get("config")
+    if ckpt_cfg is None:
+        return fallback_cfg.model, fallback_cfg.physics
+    if isinstance(ckpt_cfg, dict):
+        return (
+            _merge_section(ModelConfig, ckpt_cfg.get("model")),
+            _merge_section(PhysicsConfig, ckpt_cfg.get("physics")),
+        )
+    if hasattr(ckpt_cfg, "model") and hasattr(ckpt_cfg, "physics"):
+        return ckpt_cfg.model, ckpt_cfg.physics  # type: ignore[return-value]
+    return fallback_cfg.model, fallback_cfg.physics
+
+
 def evaluate_checkpoint(
     cfg: FluidFlowConfig,
     checkpoint_path: str | Path,
@@ -27,26 +52,39 @@ def evaluate_checkpoint(
     batch_size: int = 2500,
 ) -> dict[str, float]:
     """Evaluate a trained CylinderPINN checkpoint against a wake snapshot and save plots."""
+    if batch_size <= 0:
+        raise ValueError(f"batch_size must be positive, got {batch_size}")
+
+    ckpt_file = Path(checkpoint_path)
+    if not ckpt_file.exists():
+        raise FileNotFoundError(f"Checkpoint file not found: {ckpt_file}")
+
     device = cfg.resolve_device()
-    ckpt = torch.load(checkpoint_path, map_location=device, weights_only=False)
+    ckpt = torch.load(ckpt_file, map_location=device, weights_only=False)
 
     dataset = load_cylinder_wake_mat(cfg.data.mat_path)
+    if snapshot_index < 0 or snapshot_index >= dataset.n_time:
+        raise ValueError(
+            f"snapshot_index must be in [0, {dataset.n_time - 1}], got {snapshot_index}"
+        )
+
+    model_cfg, physics_cfg = _resolve_model_and_physics(ckpt, cfg)
     model = CylinderPINN(
         lb=ckpt["lb"],
         ub=ckpt["ub"],
-        hidden_layers=cfg.model.hidden_layers,
-        hidden_units=cfg.model.hidden_units,
-        activation=cfg.model.activation,
-        formulation=cfg.physics.formulation,
-        lambda1=cfg.physics.lambda1,
-        lambda2=cfg.physics.lambda2,
-        inverse_problem=cfg.physics.inverse_problem,
+        hidden_layers=model_cfg.hidden_layers,
+        hidden_units=model_cfg.hidden_units,
+        activation=model_cfg.activation,
+        formulation=physics_cfg.formulation,
+        lambda1=physics_cfg.lambda1,
+        lambda2=physics_cfg.lambda2,
+        inverse_problem=physics_cfg.inverse_problem,
     ).to(device)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
 
     n_s = dataset.n_spatial
-    t_idx = max(0, min(snapshot_index, dataset.n_time - 1))
+    t_idx = snapshot_index
     sl = slice(t_idx, dataset.total_points, dataset.n_time)
 
     x_np, y_np, t_np = dataset.x[sl], dataset.y[sl], dataset.t[sl]
@@ -60,7 +98,7 @@ def evaluate_checkpoint(
             y_np[start:end],
             t_np[start:end],
             device=device,
-            requires_grad=(cfg.physics.formulation == "streamfunction"),
+            requires_grad=(physics_cfg.formulation == "streamfunction"),
         )
         up, vp, pp = predict_velocity_and_pressure(model, xb, yb, tb)
         u_preds.append(up.detach().cpu().numpy())

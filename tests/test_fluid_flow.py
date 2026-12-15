@@ -17,6 +17,7 @@ from src.fluid_flow.config import (
     load_config,
 )
 from src.fluid_flow.data_loader import inspect_dataset, load_cylinder_wake_mat
+from src.fluid_flow.evaluate import evaluate_checkpoint
 from src.fluid_flow.losses import compute_total_loss
 from src.fluid_flow.model import CylinderPINN
 from src.fluid_flow.physics import compute_navier_stokes_residuals
@@ -414,3 +415,84 @@ def test_lowest_train_loss_matches_post_update_weights(tmp_path: Path) -> None:
         model, cfg.loss_weights, x_tr[perm], y_tr[perm], t_tr[perm], u_tr[perm], v_tr[perm], x_col, y_col, t_col
     )
     assert lowest_ckpt["best_train_loss"] == pytest.approx(eval_metrics["loss_total"], abs=1e-6)
+
+
+def test_evaluate_checkpoint_uses_checkpoint_architecture_over_yaml(tmp_path: Path) -> None:
+    mat_file = tmp_path / "cylinder_nektar_wake.mat"
+    _write_synthetic_wake_mat(mat_file, n_spatial=12, n_time=4)
+    ckpt_dir = tmp_path / "ckpts"
+
+    cfg_ckpt = _make_smoke_config(mat_file, ckpt_dir, epochs_adam=1, use_lbfgs=False)
+    ckpt_path = train_pinn(cfg_ckpt)
+
+    # Pass a conflicting YAML-like config with different model & physics settings
+    cfg_different = FluidFlowConfig(
+        seed=99,
+        device="cpu",
+        data=cfg_ckpt.data,
+        model=ModelConfig(hidden_layers=5, hidden_units=24, activation="gelu"),
+        training=cfg_ckpt.training,
+    )
+    metrics = evaluate_checkpoint(cfg_different, ckpt_path, snapshot_index=2, batch_size=5)
+    assert set(metrics.keys()) == {"rel_l2_u", "rel_l2_v", "rel_l2_p_centered"}
+    assert (Path(cfg_different.training.results_dir) / "wake_snapshot_2_comparison.png").exists()
+
+
+def test_evaluate_checkpoint_legacy_without_config(tmp_path: Path) -> None:
+    mat_file = tmp_path / "cylinder_nektar_wake.mat"
+    _write_synthetic_wake_mat(mat_file, n_spatial=12, n_time=4)
+    ckpt_dir = tmp_path / "ckpts"
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+
+    cfg = _make_smoke_config(mat_file, ckpt_dir, epochs_adam=1, use_lbfgs=False)
+    ds = load_cylinder_wake_mat(mat_file)
+    lb, ub = ds.bounds
+    model = CylinderPINN(lb=lb, ub=ub, hidden_layers=2, hidden_units=8)
+
+    legacy_path = ckpt_dir / "legacy_eval.pt"
+    torch.save({"model_state_dict": model.state_dict(), "lb": lb, "ub": ub}, legacy_path)
+
+    metrics = evaluate_checkpoint(cfg, legacy_path, snapshot_index=1, batch_size=6)
+    assert all(np.isfinite(v) for v in metrics.values())
+
+
+def test_evaluate_checkpoint_invalid_args(tmp_path: Path) -> None:
+    mat_file = tmp_path / "cylinder_nektar_wake.mat"
+    _write_synthetic_wake_mat(mat_file, n_spatial=10, n_time=4)
+    cfg = _make_smoke_config(mat_file, tmp_path / "ckpts", epochs_adam=1, use_lbfgs=False)
+    ckpt_path = train_pinn(cfg)
+
+    with pytest.raises(ValueError, match="batch_size"):
+        evaluate_checkpoint(cfg, ckpt_path, snapshot_index=0, batch_size=0)
+    with pytest.raises(ValueError, match="snapshot_index"):
+        evaluate_checkpoint(cfg, ckpt_path, snapshot_index=-1, batch_size=4)
+    with pytest.raises(ValueError, match="snapshot_index"):
+        evaluate_checkpoint(cfg, ckpt_path, snapshot_index=4, batch_size=4)
+
+
+def test_training_sampler_excludes_reserved_snapshots(tmp_path: Path) -> None:
+    mat_file = tmp_path / "cylinder_nektar_wake.mat"
+    _write_synthetic_wake_mat(mat_file, n_spatial=50, n_time=200)
+    ds = load_cylinder_wake_mat(mat_file)
+
+    reserved = (0, 50, 100, 150, 199)
+    _, _, t_tr, _, _ = sample_training_points(
+        ds, 5000, device=torch.device("cpu"), seed=42, excluded_time_indices=reserved
+    )
+    sampled_times = set(np.round(t_tr.numpy().ravel(), 6).tolist())
+    unique_t = np.sort(np.unique(ds.t.ravel()))
+    reserved_times = {round(float(unique_t[i]), 6) for i in reserved}
+
+    assert sampled_times.isdisjoint(reserved_times)
+
+
+def test_training_sampler_raises_if_insufficient_eligible_points(tmp_path: Path) -> None:
+    mat_file = tmp_path / "cylinder_nektar_wake.mat"
+    _write_synthetic_wake_mat(mat_file, n_spatial=5, n_time=4)
+    ds = load_cylinder_wake_mat(mat_file)
+
+    # Excluding snapshot 0 leaves 5 * 3 = 15 eligible points; requesting 16 must fail
+    with pytest.raises(ValueError, match="eligible training points"):
+        sample_training_points(
+            ds, 16, device=torch.device("cpu"), seed=42, excluded_time_indices=(0,)
+        )

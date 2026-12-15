@@ -14,6 +14,7 @@ class DataConfig:
     num_train_samples: int = 5000
     num_collocation_samples: int = 5000
     normalize_inputs: bool = True
+    reserved_eval_snapshots: tuple[int, ...] = (0, 50, 100, 150, 199)
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,8 @@ def _merge_section(cls: type, raw: dict[str, Any] | None) -> Any:
         return cls()
     valid_keys = {f.name for f in cls.__dataclass_fields__.values()}
     filtered = {k: v for k, v in raw.items() if k in valid_keys}
+    if "reserved_eval_snapshots" in filtered and isinstance(filtered["reserved_eval_snapshots"], list):
+        filtered["reserved_eval_snapshots"] = tuple(int(i) for i in filtered["reserved_eval_snapshots"])
     return cls(**filtered)
 
 

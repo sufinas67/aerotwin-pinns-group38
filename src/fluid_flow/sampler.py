@@ -1,5 +1,7 @@
 """Collocation, training data, boundary, and initial condition samplers."""
 
+from collections.abc import Sequence
+
 import numpy as np
 import torch
 
@@ -12,14 +14,32 @@ def sample_training_points(
     n_samples: int,
     device: torch.device,
     seed: int = 42,
+    excluded_time_indices: Sequence[int] | None = (0, 50, 100, 150, 199),
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Uniformly sample sparse (x, y, t, u, v) observations from the wake dataset."""
-    if n_samples <= 0 or n_samples > dataset.total_points:
+    """Uniformly sample sparse (x, y, t, u, v) observations, excluding reserved eval snapshots."""
+    if n_samples <= 0:
+        raise ValueError(f"n_samples must be positive, got {n_samples}")
+
+    all_indices = np.arange(dataset.total_points)
+    if excluded_time_indices:
+        excluded = {int(i) for i in excluded_time_indices if 0 <= int(i) < dataset.n_time}
+        if excluded:
+            time_idx = all_indices % dataset.n_time
+            mask = ~np.isin(time_idx, list(excluded))
+            eligible_indices = all_indices[mask]
+        else:
+            eligible_indices = all_indices
+    else:
+        eligible_indices = all_indices
+
+    if n_samples > eligible_indices.shape[0]:
         raise ValueError(
-            f"n_samples must be in [1, {dataset.total_points}], got {n_samples}"
+            f"n_samples ({n_samples}) exceeds eligible training points ({eligible_indices.shape[0]}) "
+            "after excluding reserved evaluation snapshots."
         )
+
     rng = np.random.default_rng(seed)
-    idx = rng.choice(dataset.total_points, size=n_samples, replace=False)
+    idx = rng.choice(eligible_indices, size=n_samples, replace=False)
     return to_device_tensors(
         dataset.x[idx],
         dataset.y[idx],
