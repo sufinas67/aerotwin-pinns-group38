@@ -177,7 +177,11 @@ def train_pinn(
     ).to(device)
 
     x_tr, y_tr, t_tr, u_tr, v_tr = sample_training_points(
-        dataset, cfg.data.num_train_samples, device=device, seed=cfg.seed
+        dataset,
+        cfg.data.num_train_samples,
+        device=device,
+        seed=cfg.seed,
+        excluded_time_indices=cfg.data.reserved_eval_snapshots,
     )
 
     optimizer = torch.optim.Adam(model.parameters(), lr=cfg.training.lr_adam)
