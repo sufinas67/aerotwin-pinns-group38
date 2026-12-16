@@ -19,6 +19,43 @@ import {
   ShieldAlert,
 } from "lucide-react";
 
+// FastAPI backend. Keep the backend running at http://127.0.0.1:8000.
+const API_BASE_URL = "http://127.0.0.1:8000";
+
+async function apiGet(endpoint) {
+  const response = await fetch(`${API_BASE_URL}${endpoint}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.detail || `Request failed: ${response.status}`);
+  }
+  return data;
+}
+
+async function apiPost(endpoint, payload) {
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.detail || `Request failed: ${response.status}`);
+  }
+  return data;
+}
+
+function findBackendSensor(sensorCollection, sensorName) {
+  if (!sensorCollection) return null;
+  const key = sensorName.toLowerCase();
+  if (Array.isArray(sensorCollection)) {
+    return sensorCollection.find(
+      (item) => String(item.sensor || item.name || "").toLowerCase() === key
+    ) || null;
+  }
+  return sensorCollection[key] || sensorCollection[sensorName] || null;
+}
+
+
 // ======================================================
 // 1. NAVIGATION
 // ======================================================
@@ -149,7 +186,7 @@ function SensorChart({ values, color, min, max }) {
 // 5. SENSOR MONITORING PAGE
 // ======================================================
 
-function MonitoringPage({ readings, history, lastUpdated }) {
+function MonitoringPage({ readings, history, lastUpdated, backendMonitoring }) {
   return (
     <>
       <section className="page-heading">
@@ -181,11 +218,14 @@ function MonitoringPage({ readings, history, lastUpdated }) {
         {sensorConfig.map((sensor) => {
           const value = readings[sensor.name];
 
-          const status = getStatus(
-            value,
-            sensor.warning,
-            sensor.critical
+          const backendSensor = findBackendSensor(
+            backendMonitoring?.sensors,
+            sensor.name
           );
+          const status = String(
+            backendSensor?.status ||
+            getStatus(value, sensor.warning, sensor.critical)
+          ).toUpperCase();
 
           const Icon = sensor.icon;
 
@@ -271,29 +311,38 @@ function MonitoringPage({ readings, history, lastUpdated }) {
 // 6. ALARM PAGE
 // ======================================================
 
-function AlarmPage({ readings, alarmHistory }) {
-  const activeAlarms = sensorConfig
-    .map((sensor) => {
-      const value = readings[sensor.name];
-
-      const status = getStatus(
-        value,
-        sensor.warning,
-        sensor.critical
-      );
-
-      return {
-        sensor: sensor.name,
-        value,
-        unit: sensor.unit,
-        status,
-        threshold:
-          status === "CRITICAL"
-            ? sensor.critical
-            : sensor.warning,
-      };
-    })
-    .filter((alarm) => alarm.status !== "NORMAL");
+function AlarmPage({ readings, alarmHistory, backendAlarms }) {
+  const activeAlarms = Array.isArray(backendAlarms?.alarms)
+    ? backendAlarms.alarms.map((alarm) => {
+        const sensorConfigItem = sensorConfig.find(
+          (item) => item.name.toLowerCase() === String(alarm.sensor).toLowerCase()
+        );
+        const status = String(alarm.level || alarm.status || "WARNING").toUpperCase();
+        return {
+          sensor: sensorConfigItem?.name || alarm.sensor,
+          value: Number(alarm.value),
+          unit: alarm.unit || sensorConfigItem?.unit || "",
+          status,
+          threshold:
+            status === "CRITICAL"
+              ? sensorConfigItem?.critical
+              : sensorConfigItem?.warning,
+          message: alarm.message,
+        };
+      })
+    : sensorConfig
+        .map((sensor) => {
+          const value = readings[sensor.name];
+          const status = getStatus(value, sensor.warning, sensor.critical);
+          return {
+            sensor: sensor.name,
+            value,
+            unit: sensor.unit,
+            status,
+            threshold: status === "CRITICAL" ? sensor.critical : sensor.warning,
+          };
+        })
+        .filter((alarm) => alarm.status !== "NORMAL");
 
   const criticalCount = activeAlarms.filter(
     (alarm) => alarm.status === "CRITICAL"
@@ -477,17 +526,39 @@ function AlarmPage({ readings, alarmHistory }) {
 // ======================================================
 
 function ComparisonPage() {
-  // Illustrative demo metrics, not actual trained model results.
+  const [comparisonData, setComparisonData] = useState(null);
+  const [comparisonError, setComparisonError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    apiPost("/api/comparison", {
+      actual: [100, 120, 140, 160, 180],
+      pinn_predictions: [101, 119, 141, 159, 181],
+      nn_predictions: [110, 115, 150, 170, 190],
+    })
+      .then((data) => {
+        if (!cancelled) {
+          setComparisonData(data);
+          setComparisonError("");
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) setComparisonError(error.message);
+      });
+    return () => { cancelled = true; };
+  }, []);
+  // Values are returned by FastAPI using the sample arrays above.
   const pinn = {
-    mae: 1.0,
-    rmse: 1.0,
-    r2: 0.9988,
+    mae: comparisonData?.PINN?.MAE ?? 1.0,
+    rmse: comparisonData?.PINN?.RMSE ?? 1.0,
+    r2: comparisonData?.PINN?.R2 ?? 0.9988,
   };
 
+  const plainMetrics = comparisonData?.Plain_NN || {};
   const plain = {
-    mae: 9.0,
-    rmse: 9.2195,
-    r2: 0.8938,
+    mae: plainMetrics.MAE ?? 9.0,
+    rmse: plainMetrics.RMSE ?? 9.2195,
+    r2: plainMetrics.R2 ?? 0.8938,
   };
 
   const metrics = [
@@ -534,6 +605,14 @@ function ComparisonPage() {
           ILLUSTRATIVE DEMO
         </div>
       </section>
+
+      {comparisonError ? (
+        <p className="monitor-info">Backend unavailable: {comparisonError}. Showing illustrative fallback values.</p>
+      ) : (
+        <p className="monitor-info">
+          {comparisonData ? `Backend result: ${comparisonData.better_model || "received"}` : "Loading comparison from backend..."}
+        </p>
+      )}
 
       <section className="comparison-model-grid">
         <div className="comparison-model-card pinn-card">
@@ -656,19 +735,19 @@ function ComparisonPage() {
                 <td>MAE</td>
                 <td>{pinn.mae.toFixed(4)}</td>
                 <td>{plain.mae.toFixed(4)}</td>
-                <td>PINN</td>
+                <td>{comparisonData?.better_model || "PINN"}</td>
               </tr>
               <tr>
                 <td>RMSE</td>
                 <td>{pinn.rmse.toFixed(4)}</td>
                 <td>{plain.rmse.toFixed(4)}</td>
-                <td>PINN</td>
+                <td>{comparisonData?.better_model || "PINN"}</td>
               </tr>
               <tr>
                 <td>R² Score</td>
                 <td>{pinn.r2.toFixed(4)}</td>
                 <td>{plain.r2.toFixed(4)}</td>
-                <td>PINN</td>
+                <td>{comparisonData?.better_model || "PINN"}</td>
               </tr>
             </tbody>
           </table>
@@ -699,6 +778,9 @@ function ComparisonPage() {
 // ======================================================
 
 function LossAnalysisPage() {
+  const [backendExperimentData, setBackendExperimentData] = useState(null);
+  const [backendCustomResults, setBackendCustomResults] = useState(null);
+  const [lossApiError, setLossApiError] = useState("");
   // Same three demonstration experiments as loss_analysis.py.
   const experiments = [
     {
@@ -730,40 +812,85 @@ function LossAnalysisPage() {
     },
   ];
 
+  useEffect(() => {
+    let cancelled = false;
+    apiPost("/api/loss/analyze", { experiments })
+      .then((data) => {
+        if (!cancelled) {
+          setBackendExperimentData(data);
+          setLossApiError("");
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) setLossApiError(error.message);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
   const [weights, setWeights] = useState({
     data: 1.0,
     physics: 1.0,
     boundary: 1.0,
   });
 
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all(
+      experiments.map((experiment) =>
+        apiPost("/api/loss/calculate", {
+          data_loss: experiment.data_loss,
+          physics_loss: experiment.physics_loss,
+          boundary_loss: experiment.boundary_loss,
+          data_weight: weights.data,
+          physics_weight: weights.physics,
+          boundary_weight: weights.boundary,
+        })
+      )
+    )
+      .then((responses) => {
+        if (!cancelled) setBackendCustomResults(responses);
+      })
+      .catch((error) => {
+        if (!cancelled) setLossApiError(error.message);
+      });
+    return () => { cancelled = true; };
+  }, [weights]);
+
   // Original experiment results use their own configured weights.
-  const results = experiments.map((experiment) => ({
-    ...experiment,
-    total_loss: calculateTotalLoss(
-      experiment.data_loss,
-      experiment.physics_loss,
-      experiment.boundary_loss,
-      experiment.data_weight,
-      experiment.physics_weight,
-      experiment.boundary_weight
-    ),
-  }));
+  const results = experiments.map((experiment, index) => {
+    const apiExperiment = backendExperimentData?.experiments?.[index];
+    return {
+      ...experiment,
+      total_loss:
+        apiExperiment?.total_loss ??
+        calculateTotalLoss(
+          experiment.data_loss,
+          experiment.physics_loss,
+          experiment.boundary_loss,
+          experiment.data_weight,
+          experiment.physics_weight,
+          experiment.boundary_weight
+        ),
+    };
+  });
 
   const bestExperiment = results.reduce((best, current) =>
     current.total_loss < best.total_loss ? current : best
   );
 
   // Custom results use the values selected with the sliders.
-  const customResults = experiments.map((experiment) => ({
+  const customResults = experiments.map((experiment, index) => ({
     ...experiment,
-    total_loss: calculateTotalLoss(
-      experiment.data_loss,
-      experiment.physics_loss,
-      experiment.boundary_loss,
-      weights.data,
-      weights.physics,
-      weights.boundary
-    ),
+    total_loss:
+      backendCustomResults?.[index]?.total_loss ??
+      calculateTotalLoss(
+        experiment.data_loss,
+        experiment.physics_loss,
+        experiment.boundary_loss,
+        weights.data,
+        weights.physics,
+        weights.boundary
+      ),
   }));
 
   const customBest = customResults.reduce((best, current) =>
@@ -795,6 +922,14 @@ function LossAnalysisPage() {
           ILLUSTRATIVE DEMO
         </div>
       </section>
+
+      <p className="monitor-info">
+        {lossApiError
+          ? `Backend unavailable: ${lossApiError}. Local fallback calculations are shown.`
+          : backendExperimentData
+            ? `Backend analysis connected · Best experiment: ${backendExperimentData.best_experiment || "received"}`
+            : "Loading loss analysis from backend..."}
+      </p>
 
       {/* LOSS FORMULA */}
 
@@ -1135,6 +1270,11 @@ function App() {
   // Alarm event history
   const [alarmHistory, setAlarmHistory] = useState([]);
 
+  const [backendStatus, setBackendStatus] = useState("checking");
+  const [backendMonitoring, setBackendMonitoring] = useState(null);
+  const [backendAlarms, setBackendAlarms] = useState(null);
+  const [backendError, setBackendError] = useState("");
+
   // Track previous sensor status to avoid duplicate events
   const previousStatuses = useRef({
     Temperature: "NORMAL",
@@ -1203,6 +1343,60 @@ function App() {
 
     return () => clearInterval(interval);
   }, []);
+
+  // ====================================================
+  // FASTAPI CONNECTION + SENSOR API UPDATES
+  // ====================================================
+
+  useEffect(() => {
+    let cancelled = false;
+    apiGet("/api/health")
+      .then(() => {
+        if (!cancelled) {
+          setBackendStatus("online");
+          setBackendError("");
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setBackendStatus("offline");
+          setBackendError(error.message);
+        }
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const payload = {
+      readings: {
+        temperature: readings.Temperature,
+        pressure: readings.Pressure,
+        vibration: readings.Vibration,
+      },
+    };
+
+    Promise.all([
+      apiPost("/api/monitoring", payload),
+      apiPost("/api/alarms", payload),
+    ])
+      .then(([monitoringData, alarmData]) => {
+        if (!cancelled) {
+          setBackendMonitoring(monitoringData);
+          setBackendAlarms(alarmData);
+          setBackendStatus("online");
+          setBackendError("");
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setBackendStatus("offline");
+          setBackendError(error.message);
+        }
+      });
+
+    return () => { cancelled = true; };
+  }, [readings]);
 
   // ====================================================
   // AUTOMATIC ALARM DETECTION
@@ -1337,9 +1531,9 @@ function App() {
             <strong>{activePage}</strong>
           </div>
 
-          <div className="system-status">
+          <div className="system-status" title={backendError}>
             <span className="status-dot"></span>
-            System Online
+            Backend {backendStatus === "checking" ? "Checking..." : backendStatus === "online" ? "Connected" : "Offline"}
           </div>
         </header>
 
@@ -1362,6 +1556,7 @@ function App() {
               readings={readings}
               history={history}
               lastUpdated={lastUpdated}
+              backendMonitoring={backendMonitoring}
             />
 
           /* ALARMS */
@@ -1370,6 +1565,7 @@ function App() {
             <AlarmPage
               readings={readings}
               alarmHistory={alarmHistory}
+              backendAlarms={backendAlarms}
             />
 
           /* OVERVIEW */
