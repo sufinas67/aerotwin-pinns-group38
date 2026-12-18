@@ -18,6 +18,7 @@ import {
   Clock,
   ShieldAlert,
 } from "lucide-react";
+import Blade3D from "./Blade3D";
 
 // FastAPI backend. Keep the backend running at http://127.0.0.1:8000.
 const API_BASE_URL = "http://127.0.0.1:8000";
@@ -1629,6 +1630,10 @@ function App() {
                   <h2>03</h2>
                   <small>Illustrative loss experiments</small>
                 </div>
+              </section>
+
+              <section className="welcome-panel">
+                <div style={{ width: "100%" }}><Blade3D /></div>
               </section>
 
               <section className="welcome-panel">

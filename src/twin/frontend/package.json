@@ -1,4 +1,3 @@
-
 {
   "name": "aerotwin-digital-twin",
   "private": true,
@@ -10,10 +9,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
     "lucide-react": "^0.468.0",
     "plotly.js": "^2.35.2",
+    "plotly.js-dist-min": "^4.3.1",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
     "react-plotly.js": "^2.6.0"
   },
   "devDependencies": {
