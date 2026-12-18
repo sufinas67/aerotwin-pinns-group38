@@ -1,0 +1,1790 @@
+
+import React, { useEffect, useRef, useState } from "react";
+import {
+  LayoutDashboard,
+  Brain,
+  Activity,
+  Bell,
+  ChartLine,
+  Settings,
+  Menu,
+  X,
+  Plane,
+  Thermometer,
+  Gauge,
+  Waves,
+  AlertTriangle,
+  CheckCircle,
+  Clock,
+  ShieldAlert,
+} from "lucide-react";
+import Blade3D from "./Blade3D";
+
+// FastAPI backend. Keep the backend running at http://127.0.0.1:8000.
+const API_BASE_URL = "http://127.0.0.1:8000";
+
+async function apiGet(endpoint) {
+  const response = await fetch(`${API_BASE_URL}${endpoint}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.detail || `Request failed: ${response.status}`);
+  }
+  return data;
+}
+
+async function apiPost(endpoint, payload) {
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.detail || `Request failed: ${response.status}`);
+  }
+  return data;
+}
+
+function findBackendSensor(sensorCollection, sensorName) {
+  if (!sensorCollection) return null;
+  const key = sensorName.toLowerCase();
+  if (Array.isArray(sensorCollection)) {
+    return sensorCollection.find(
+      (item) => String(item.sensor || item.name || "").toLowerCase() === key
+    ) || null;
+  }
+  return sensorCollection[key] || sensorCollection[sensorName] || null;
+}
+
+
+// ======================================================
+// 1. NAVIGATION
+// ======================================================
+
+const navigation = [
+  { name: "Overview", icon: LayoutDashboard },
+  { name: "Model Comparison", icon: Brain },
+  { name: "Sensor Monitoring", icon: Activity },
+  { name: "Alarms", icon: Bell },
+  { name: "Loss Analysis", icon: ChartLine },
+];
+
+// ======================================================
+// 2. SENSOR CONFIGURATION
+// ======================================================
+
+const sensorConfig = [
+  {
+    name: "Temperature",
+    unit: "°C",
+    icon: Thermometer,
+    warning: 800,
+    critical: 900,
+    min: 650,
+    max: 950,
+    initial: 750,
+    color: "#f59e0b",
+  },
+  {
+    name: "Pressure",
+    unit: "bar",
+    icon: Gauge,
+    warning: 15,
+    critical: 20,
+    min: 8,
+    max: 23,
+    initial: 12,
+    color: "#38bdf8",
+  },
+  {
+    name: "Vibration",
+    unit: "mm/s",
+    icon: Waves,
+    warning: 5,
+    critical: 8,
+    min: 2,
+    max: 10,
+    initial: 3.5,
+    color: "#a78bfa",
+  },
+];
+
+// ======================================================
+// 3. COMMON FUNCTIONS
+// ======================================================
+
+function getStatus(value, warning, critical) {
+  if (value >= critical) return "CRITICAL";
+  if (value >= warning) return "WARNING";
+  return "NORMAL";
+}
+
+function calculateTotalLoss(
+  dataLoss,
+  physicsLoss,
+  boundaryLoss,
+  dataWeight,
+  physicsWeight,
+  boundaryWeight
+) {
+  return Number(
+    (
+      dataWeight * dataLoss +
+      physicsWeight * physicsLoss +
+      boundaryWeight * boundaryLoss
+    ).toFixed(6)
+  );
+}
+
+// ======================================================
+// 4. SENSOR CHART
+// ======================================================
+
+function SensorChart({ values, color, min, max }) {
+  const width = 600;
+  const height = 150;
+
+  const points = values.map((value, index) => {
+    const x =
+      (index / Math.max(values.length - 1, 1)) * width;
+
+    const y =
+      height - ((value - min) / (max - min)) * height;
+
+    return `${x},${Math.max(5, Math.min(height - 5, y))}`;
+  });
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className="sensor-chart"
+    >
+      {[0, 1, 2, 3].map((line) => (
+        <line
+          key={line}
+          x1="0"
+          y1={line * 45 + 7}
+          x2={width}
+          y2={line * 45 + 7}
+          stroke="#253247"
+          strokeDasharray="5 5"
+        />
+      ))}
+
+      <polyline
+        points={points.join(" ")}
+        fill="none"
+        stroke={color}
+        strokeWidth="3"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+// ======================================================
+// 5. SENSOR MONITORING PAGE
+// ======================================================
+
+function MonitoringPage({ readings, history, lastUpdated, backendMonitoring }) {
+  return (
+    <>
+      <section className="page-heading">
+        <div>
+          <p className="eyebrow">
+            REAL-TIME SENSOR INTELLIGENCE
+          </p>
+          <h1>Sensor Monitoring</h1>
+          <p>
+            Monitor temperature, pressure and vibration sensor readings.
+          </p>
+        </div>
+
+        <div className="demo-badge">
+          <span className="status-dot"></span>
+          SIMULATION ACTIVE
+        </div>
+      </section>
+
+      <div className="monitor-info">
+        <div>
+          <span className="status-dot"></span>
+          Simulated sensor stream running
+        </div>
+        <span>Last update: {lastUpdated}</span>
+      </div>
+
+      <section className="sensor-grid">
+        {sensorConfig.map((sensor) => {
+          const value = readings[sensor.name];
+
+          const backendSensor = findBackendSensor(
+            backendMonitoring?.sensors,
+            sensor.name
+          );
+          const status = String(
+            backendSensor?.status ||
+            getStatus(value, sensor.warning, sensor.critical)
+          ).toUpperCase();
+
+          const Icon = sensor.icon;
+
+          return (
+            <article className="sensor-card" key={sensor.name}>
+              <div className="sensor-card-heading">
+                <div
+                  className="sensor-icon"
+                  style={{ color: sensor.color }}
+                >
+                  <Icon size={22} />
+                </div>
+
+                <span
+                  className={`status-pill ${status.toLowerCase()}`}
+                >
+                  {status}
+                </span>
+              </div>
+
+              <p className="sensor-name">{sensor.name}</p>
+
+              <div className="sensor-reading">
+                {value.toFixed(1)}
+                <span>{sensor.unit}</span>
+              </div>
+
+              <div className="sensor-limits">
+                Warning: {sensor.warning} {sensor.unit}
+                <br />
+                Critical: {sensor.critical} {sensor.unit}
+              </div>
+
+              <div className="sensor-chart-container">
+                <SensorChart
+                  values={history[sensor.name]}
+                  color={sensor.color}
+                  min={sensor.min}
+                  max={sensor.max}
+                />
+              </div>
+
+              <p className="chart-caption">
+                Recent sensor readings
+              </p>
+            </article>
+          );
+        })}
+      </section>
+
+      <section className="monitor-summary">
+        <h2>Sensor Health Summary</h2>
+
+        <div className="summary-grid">
+          {["NORMAL", "WARNING", "CRITICAL"].map((status) => {
+            const count = sensorConfig.filter((sensor) => {
+              return (
+                getStatus(
+                  readings[sensor.name],
+                  sensor.warning,
+                  sensor.critical
+                ) === status
+              );
+            }).length;
+
+            return (
+              <div className="summary-item" key={status}>
+                <span
+                  className={`summary-dot ${status.toLowerCase()}`}
+                />
+                <span>{status}</span>
+                <strong>{count}</strong>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </>
+  );
+}
+
+// ======================================================
+// 6. ALARM PAGE
+// ======================================================
+
+function AlarmPage({ readings, alarmHistory, backendAlarms }) {
+  const activeAlarms = Array.isArray(backendAlarms?.alarms)
+    ? backendAlarms.alarms.map((alarm) => {
+        const sensorConfigItem = sensorConfig.find(
+          (item) => item.name.toLowerCase() === String(alarm.sensor).toLowerCase()
+        );
+        const status = String(alarm.level || alarm.status || "WARNING").toUpperCase();
+        return {
+          sensor: sensorConfigItem?.name || alarm.sensor,
+          value: Number(alarm.value),
+          unit: alarm.unit || sensorConfigItem?.unit || "",
+          status,
+          threshold:
+            status === "CRITICAL"
+              ? sensorConfigItem?.critical
+              : sensorConfigItem?.warning,
+          message: alarm.message,
+        };
+      })
+    : sensorConfig
+        .map((sensor) => {
+          const value = readings[sensor.name];
+          const status = getStatus(value, sensor.warning, sensor.critical);
+          return {
+            sensor: sensor.name,
+            value,
+            unit: sensor.unit,
+            status,
+            threshold: status === "CRITICAL" ? sensor.critical : sensor.warning,
+          };
+        })
+        .filter((alarm) => alarm.status !== "NORMAL");
+
+  const criticalCount = activeAlarms.filter(
+    (alarm) => alarm.status === "CRITICAL"
+  ).length;
+
+  const warningCount = activeAlarms.filter(
+    (alarm) => alarm.status === "WARNING"
+  ).length;
+
+  const normalCount =
+    sensorConfig.length - activeAlarms.length;
+
+  return (
+    <>
+      <section className="page-heading">
+        <div>
+          <p className="eyebrow">
+            SYSTEM SAFETY & ALERT MANAGEMENT
+          </p>
+          <h1>Alarm Center</h1>
+          <p>
+            Monitor sensor threshold violations and alarm history.
+          </p>
+        </div>
+
+        <div className="demo-badge">
+          <span className="status-dot"></span>
+          DEMO MODE
+        </div>
+      </section>
+
+      <section className="alarm-stats">
+        <div className="alarm-stat">
+          <div className="alarm-stat-icon critical-icon">
+            <ShieldAlert size={21} />
+          </div>
+          <div>
+            <span>Critical Alerts</span>
+            <h2>{criticalCount}</h2>
+          </div>
+        </div>
+
+        <div className="alarm-stat">
+          <div className="alarm-stat-icon warning-icon">
+            <AlertTriangle size={21} />
+          </div>
+          <div>
+            <span>Warnings</span>
+            <h2>{warningCount}</h2>
+          </div>
+        </div>
+
+        <div className="alarm-stat">
+          <div className="alarm-stat-icon normal-icon">
+            <CheckCircle size={21} />
+          </div>
+          <div>
+            <span>Normal Sensors</span>
+            <h2>{normalCount}</h2>
+          </div>
+        </div>
+      </section>
+
+      <section className="alarm-section">
+        <div className="section-heading">
+          <div>
+            <h2>Active Alarms</h2>
+            <p>Current sensor threshold violations</p>
+          </div>
+
+          <span className="alarm-count">
+            {activeAlarms.length} Active
+          </span>
+        </div>
+
+        {activeAlarms.length === 0 ? (
+          <div className="empty-alarms">
+            <CheckCircle size={35} />
+            <h3>All Sensors Normal</h3>
+            <p>No active threshold violations detected.</p>
+          </div>
+        ) : (
+          <div className="alarm-list">
+            {activeAlarms.map((alarm) => (
+              <div className="alarm-row" key={alarm.sensor}>
+                <div
+                  className={`alarm-symbol ${alarm.status.toLowerCase()}`}
+                >
+                  <AlertTriangle size={20} />
+                </div>
+
+                <div className="alarm-details">
+                  <strong>
+                    {alarm.sensor} Threshold Exceeded
+                  </strong>
+
+                  <span>
+                    Current reading: {alarm.value.toFixed(1)}{" "}
+                    {alarm.unit}
+                  </span>
+
+                  <span>
+                    {alarm.status === "CRITICAL"
+                      ? "Critical threshold"
+                      : "Warning threshold"}
+                    : {alarm.threshold} {alarm.unit}
+                  </span>
+                </div>
+
+                <span
+                  className={`status-pill ${alarm.status.toLowerCase()}`}
+                >
+                  {alarm.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="alarm-section">
+        <div className="section-heading">
+          <div>
+            <h2>Alarm History</h2>
+            <p>Recorded sensor status changes during this session</p>
+          </div>
+
+          <Clock size={19} color="#94a3b8" />
+        </div>
+
+        {alarmHistory.length === 0 ? (
+          <div className="empty-alarms">
+            <Clock size={30} />
+            <h3>No Alarm Events Yet</h3>
+            <p>
+              Events will appear when a sensor crosses a threshold.
+            </p>
+          </div>
+        ) : (
+          <div className="history-table-wrapper">
+            <table className="history-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Sensor</th>
+                  <th>Reading</th>
+                  <th>Event</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {alarmHistory.map((event) => (
+                  <tr key={event.id}>
+                    <td>{event.time}</td>
+                    <td>{event.sensor}</td>
+                    <td>
+                      {event.value} {event.unit}
+                    </td>
+                    <td>
+                      <span
+                        className={`status-pill ${event.status.toLowerCase()}`}
+                      >
+                        {event.status === "NORMAL"
+                          ? "RESOLVED"
+                          : event.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+// ======================================================
+// 7. MODEL COMPARISON PAGE
+// ======================================================
+
+function ComparisonPage() {
+  const [comparisonData, setComparisonData] = useState(null);
+  const [comparisonError, setComparisonError] = useState("");
+  const [view, setView] = useState("Overall");
+
+  // These are the sample test vectors currently accepted by comparison.py.
+  // Replace them with predictions from the trained models when available.
+  const actual = [100,  120, 140, 160, 180];
+  const pinnPredictions = [101, 119, 141, 159, 181];
+  const nnPredictions = [110, 115, 150, 170, 190];
+
+  useEffect(() => {
+    let cancelled = false;
+    apiPost("/api/comparison", {
+      actual,
+      pinn_predictions: pinnPredictions,
+      nn_predictions: nnPredictions,
+    })
+      .then((data) => {
+        if (!cancelled) {
+          setComparisonData(data);
+          setComparisonError("");
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) setComparisonError(error.message);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  const pinn = {
+    mae: Number(comparisonData?.PINN?.MAE ?? 1),
+    rmse: Number(comparisonData?.PINN?.RMSE ?? 1),
+    r2: Number(comparisonData?.PINN?.R2 ?? 0.9988),
+  };
+  const plainMetrics = comparisonData?.Plain_NN || {};
+  const plain = {
+    mae: Number(plainMetrics.MAE ?? 9),
+    rmse: Number(plainMetrics.RMSE ?? 9.2195),
+    r2: Number(plainMetrics.R2 ?? 0.8938),
+  };
+
+  const metrics = [
+    { key: "mae", name: "MAE", description: "Mean Absolute Error", pinn: pinn.mae, plain: plain.mae, lower: true },
+    { key: "rmse", name: "RMSE", description: "Root Mean Squared Error", pinn: pinn.rmse, plain: plain.rmse, lower: true },
+    { key: "r2", name: "R² Score", description: "Coefficient of Determination", pinn: pinn.r2, plain: plain.r2, lower: false },
+  ];
+
+  const improvement = (metric) => {
+    if (!Number.isFinite(metric.pinn) || !Number.isFinite(metric.plain) || metric.plain === 0) return null;
+    const value = metric.lower
+      ? ((metric.plain - metric.pinn) / Math.abs(metric.plain)) * 100
+      : ((metric.pinn - metric.plain) / Math.abs(metric.plain)) * 100;
+    return Number.isFinite(value) ? value : null;
+  };
+
+  const chartWidth = 640;
+  const chartHeight = 230;
+  const minY = 90;
+  const maxY = 200;
+  const chartPoints = (values) => values.map((value, index) => {
+    const x = 38 + (index / (values.length - 1)) * (chartWidth - 58);
+    const y = chartHeight - 28 - ((value - minY) / (maxY - minY)) * (chartHeight - 55);
+    return `${x},${y}`;
+  }).join(" ");
+
+  const betterModel = comparisonData?.better_model || (
+    pinn.rmse < plain.rmse ? "PINN" : pinn.rmse > plain.rmse ? "Plain_NN" : "Tie"
+  );
+
+  return (
+    <div className="mc-page">
+      <style>{`
+        .mc-page{color:#e8eef8;width:100%;min-width:0}
+        .mc-page *{box-sizing:border-box}
+        .mc-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin:2px 0 26px}
+        .mc-eyebrow{color:#48a0ff;font-size:12px;font-weight:800;letter-spacing:1.5px;margin:0 0 10px}
+        .mc-heading h1{font-size:clamp(28px,3vw,42px);line-height:1.12;margin:0 0 9px;color:#f3f6fc}
+        .mc-heading p:last-child{margin:0;color:#9eb3cf;font-size:15px}
+        .mc-status{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+        .mc-pill{border-radius:12px;padding:10px 14px;background:#142b43;color:#65f0ca;font-size:12px;font-weight:800;white-space:nowrap}
+        .mc-connected{color:#35e5a4;font-size:13px;font-weight:700;white-space:nowrap}
+        .mc-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#20d99a;margin-right:7px}
+        .mc-notice{padding:10px 13px;border-radius:10px;background:#111f32;border:1px solid #243750;color:#9fb6d2;font-size:13px;margin:0 0 18px}
+        .mc-notice.error{border-color:#713b42;color:#ffb1b1}
+        .mc-models{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-bottom:20px}
+        .mc-model{position:relative;overflow:hidden;min-height:150px;padding:22px 24px;border-radius:17px;background:linear-gradient(120deg,#10223a,#111c30);border:1px solid #25415e}
+        .mc-model.pinn{border:1px solid #078bfa;box-shadow:inset 0 2px #078bfa}
+        .mc-model.nn{border:1px solid #9c6bfa;box-shadow:inset 0 2px #9c6bfa}
+        .mc-model-top{display:flex;align-items:center;gap:14px;margin-bottom:15px}
+        .mc-model-icon{width:48px;height:48px;display:grid;place-items:center;border-radius:13px;background:#12345b;color:#38bdf8;font-size:24px;font-weight:900}
+        .mc-model.nn .mc-model-icon{background:#34205d;color:#c4a2ff}
+        .mc-model-tag{font-size:10px;letter-spacing:1px;color:#7ebcff;font-weight:800}
+        .mc-model h2{font-size:19px;margin:4px 0 5px;color:#f2f6ff}
+        .mc-model p{font-size:13px;color:#a8bad2;margin:0}
+        .mc-points{display:flex;gap:20px;flex-wrap:wrap;color:#54e9bb;font-size:12px;font-weight:650}
+        .mc-points span:before{content:'✓';margin-right:7px;font-size:16px}
+        .mc-panel{background:#111e31;border:1px solid #263b56;border-radius:17px;padding:18px;margin-bottom:19px;min-width:0}
+        .mc-panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+        .mc-panel-head h2{font-size:19px;margin:0 0 4px;color:#f1f5fc}
+        .mc-panel-head p{font-size:12px;color:#9db2cd;margin:0}
+        .mc-tabs{display:flex;gap:7px;flex-wrap:wrap}
+        .mc-tabs button{border:0;border-radius:9px;padding:10px 14px;background:#1b2c45;color:#aebed3;font-weight:700;cursor:pointer}
+        .mc-tabs button.active{background:#176cf0;color:white;box-shadow:0 4px 14px #176cf044}
+        .mc-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+        .mc-metric{background:#0d192a;border:1px solid #263b56;border-radius:13px;padding:16px;min-width:0}
+        .mc-metric h3{font-size:19px;color:#55a5ff;margin:0 0 3px}
+        .mc-metric>p{font-size:11px;color:#9db2cd;margin:0 0 17px}
+        .mc-improve{display:inline-block;background:#064b42;color:#54edbf;border-radius:8px;padding:6px 9px;font-size:12px;font-weight:800;margin-bottom:15px}
+        .mc-values{display:flex;justify-content:space-between;gap:10px;margin-bottom:13px}
+        .mc-values div{display:grid;gap:5px}
+        .mc-values span,.mc-bar-label{font-size:11px;color:#9db2cd}
+        .mc-values strong{font-size:18px;color:#f4f7fc;font-variant-numeric:tabular-nums}
+        .mc-values .primary strong{color:#3de2b1}
+        .mc-barline{display:grid;grid-template-columns:45px minmax(0,1fr);align-items:center;gap:9px;margin-top:9px}
+        .mc-track{height:10px;border-radius:20px;background:#25364e;overflow:hidden}
+        .mc-fill{height:100%;border-radius:20px;background:#2684ff}
+        .mc-fill.nn{background:#a77af7}
+        .mc-metric small{display:block;color:#8ea5c1;font-size:10px;margin-top:12px}
+        .mc-lower{display:grid;grid-template-columns:1.1fr .9fr;gap:16px}
+        .mc-chart{width:100%;height:auto;display:block}
+        .mc-legend{display:flex;gap:18px;flex-wrap:wrap;color:#c8d4e5;font-size:12px;margin-top:8px}
+        .mc-legend span:before{content:'';display:inline-block;width:18px;height:3px;border-radius:3px;background:var(--legend);vertical-align:middle;margin-right:7px}
+        .mc-table{width:100%;border-collapse:collapse;font-size:13px}
+        .mc-table th,.mc-table td{padding:13px 12px;text-align:left;border-bottom:1px solid #263b56}
+        .mc-table th{color:#9fb4d0;background:#162943}
+        .mc-table td{color:#e6edf8}
+        .mc-good{color:#43e4b3!important;font-weight:800}
+        .mc-empty{padding:35px 18px;text-align:center;color:#9fb2ca;background:#0d192a;border:1px dashed #344a66;border-radius:12px}
+        .mc-footnote{font-size:11px;color:#8298b5;margin:12px 0 0;line-height:1.5}
+        @media(max-width:1050px){.mc-lower{grid-template-columns:1fr}}
+        @media(max-width:760px){.mc-heading{flex-direction:column}.mc-status{justify-content:flex-start}.mc-models,.mc-metrics{grid-template-columns:1fr}.mc-panel{padding:14px}.mc-values strong{font-size:16px}.mc-table{font-size:11px}.mc-table th,.mc-table td{padding:10px 7px}}
+      `}</style>
+
+      <section className="mc-heading">
+        <div>
+          <p className="mc-eyebrow">MODEL PERFORMANCE INTELLIGENCE</p>
+          <h1>PINN vs Neural Network</h1>
+          <p>Compare physics-informed and plain neural network models for turbine temperature prediction.</p>
+        </div>
+        <div className="mc-status">
+          <span className="mc-pill">{comparisonError ? "DEMO FALLBACK" : "MODEL EVALUATION"}</span>
+          <span className="mc-connected"><i className="mc-dot" />{comparisonData ? "Backend connected" : comparisonError ? "Backend unavailable" : "Connecting..."}</span>
+        </div>
+      </section>
+
+      {comparisonError && <p className="mc-notice error">Backend unavailable: {comparisonError}. Showing clearly labelled sample results.</p>}
+      {!comparisonError && !comparisonData && <p className="mc-notice">Loading model evaluation from FastAPI…</p>}
+      {comparisonData && <p className="mc-notice">Backend result: {betterModel === "Plain_NN" ? "Plain Neural Network" : betterModel} · Metrics calculated by your comparison API.</p>}
+
+      <section className="mc-models">
+        <article className="mc-model pinn">
+          <div className="mc-model-top">
+            <div className="mc-model-icon"><Brain size={26}/></div>
+            <div><span className="mc-model-tag">MODEL 01</span><h2>Physics-Informed Neural Network (PINN)</h2><p>Incorporates governing physics (PDE) constraints for better generalization.</p></div>
+          </div>
+          <div className="mc-points"><span>Physics constraints</span><span>Physics-guided learning</span><span>Generalization objective</span></div>
+        </article>
+        <article className="mc-model nn">
+          <div className="mc-model-top">
+            <div className="mc-model-icon"><Activity size={26}/></div>
+            <div><span className="mc-model-tag">MODEL 02</span><h2>Plain Neural Network (NN)</h2><p>Data-driven neural network without explicit physics constraints.</p></div>
+          </div>
+          <div className="mc-points"><span>Baseline model</span><span>Data-driven</span><span>No PDE constraint</span></div>
+        </article>
+      </section>
+
+      <section className="mc-panel">
+        <div className="mc-panel-head">
+          <div><h2>Performance Metrics</h2><p>Side-by-side evaluation using the same test observations.</p></div>
+          <div className="mc-tabs">
+            {["Overall", "Per Epoch", "Tabular"].map((item) => <button key={item} className={view === item ? "active" : ""} onClick={() => setView(item)}>{item}</button>)}
+          </div>
+        </div>
+
+        {view === "Overall" && (
+          <div className="mc-metrics">
+            {metrics.map((metric) => {
+              const change = improvement(metric);
+              const max = metric.key === "r2" ? 1 : Math.max(metric.pinn, metric.plain, 0.0001);
+              const pinnWidth = Math.max(2, Math.min(100, (metric.pinn / max) * 100));
+              const nnWidth = Math.max(2, Math.min(100, (metric.plain / max) * 100));
+              return <article className="mc-metric" key={metric.key}>
+                <h3>{metric.name}</h3><p>{metric.description}</p>
+                {change !== null && <span className="mc-improve">{change >= 0 ? "↑" : "↓"} {Math.abs(change).toFixed(1)}% {change >= 0 ? "improvement" : "difference"}</span>}
+                <div className="mc-values">
+                  <div className="primary"><span>PINN</span><strong>{metric.pinn.toFixed(4)}</strong></div>
+                  <div style={{textAlign:"right"}}><span>Plain NN</span><strong>{metric.plain.toFixed(4)}</strong></div>
+                </div>
+                <div className="mc-barline"><span className="mc-bar-label">PINN</span><div className="mc-track"><div className="mc-fill" style={{width:`${pinnWidth}%`}}/></div></div>
+                <div className="mc-barline"><span className="mc-bar-label">Plain</span><div className="mc-track"><div className="mc-fill nn" style={{width:`${nnWidth}%`}}/></div></div>
+                <small>{metric.lower ? "Lower is better" : "Closer to 1 is better"}</small>
+              </article>;
+            })}
+          </div>
+        )}
+
+        {view === "Per Epoch" && (
+          <div className="mc-empty">
+            <strong>Epoch-wise metrics are not available yet.</strong>
+            <p>Your current comparison.py calculates final MAE, RMSE and R² only. Connect training-history data to enable this view; no epoch results are fabricated.</p>
+          </div>
+        )}
+
+        {view === "Tabular" && (
+          <div style={{overflowX:"auto"}}>
+            <table className="mc-table">
+              <thead><tr><th>Metric</th><th>PINN</th><th>Plain NN</th><th>Preferred by metric</th></tr></thead>
+              <tbody>{metrics.map((metric) => {
+                const pinnBetter = metric.lower ? metric.pinn < metric.plain : metric.pinn > metric.plain;
+                const tie = metric.pinn === metric.plain;
+                return <tr key={metric.key}><td>{metric.name}</td><td className={pinnBetter ? "mc-good" : ""}>{metric.pinn.toFixed(4)}</td><td className={!pinnBetter && !tie ? "mc-good" : ""}>{metric.plain.toFixed(4)}</td><td>{tie ? "Tie" : pinnBetter ? "PINN" : "Plain NN"}</td></tr>;
+              })}</tbody>
+            </table>
+          </div>
+        )}
+        <p className="mc-footnote">The current API is being called with five illustrative sample observations. These metrics are not evidence of trained-model accuracy.</p>
+      </section>
+
+      <div className="mc-lower">
+        <section className="mc-panel">
+          <div className="mc-panel-head"><div><h2>Prediction vs Ground Truth</h2><p>Temperature values for the current sample test set.</p></div></div>
+          <svg className="mc-chart" viewBox={`0 0 ${chartWidth} ${chartHeight}`} role="img" aria-label="Ground truth and model prediction comparison chart">
+            {[100,125,150,175,200].map((tick) => {
+              const y = chartHeight - 28 - ((tick-minY)/(maxY-minY))*(chartHeight-55);
+              return <g key={tick}><line x1="38" y1={y} x2={chartWidth-20} y2={y} stroke="#263b56" strokeDasharray="4 5"/><text x="29" y={y+4} fill="#91a7c2" fontSize="11" textAnchor="end">{tick}</text></g>;
+            })}
+            <line x1="38" y1="12" x2="38" y2={chartHeight-28} stroke="#7186a1"/>
+            <line x1="38" y1={chartHeight-28} x2={chartWidth-20} y2={chartHeight-28} stroke="#7186a1"/>
+            <polyline points={chartPoints(actual)} fill="none" stroke="#f5f7fb" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+            <polyline points={chartPoints(pinnPredictions)} fill="none" stroke="#18d5d0" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+            <polyline points={chartPoints(nnPredictions)} fill="none" stroke="#f6a900" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+            {actual.map((value,index)=><text key={index} x={38+(index/(actual.length-1))*(chartWidth-58)} y={chartHeight-8} fill="#91a7c2" fontSize="10" textAnchor="middle">{index+1}</text>)}
+            <text x="340" y={chartHeight-1} fill="#91a7c2" fontSize="10" textAnchor="middle">Sample index</text>
+          </svg>
+          <div className="mc-legend">
+            <span style={{"--legend":"#f5f7fb"}}>Ground truth</span><span style={{"--legend":"#18d5d0"}}>PINN</span><span style={{"--legend":"#f6a900"}}>Plain NN</span>
+          </div>
+        </section>
+
+        <section className="mc-panel">
+          <div className="mc-panel-head"><div><h2>Performance Summary</h2><p>Quantitative comparison of both models.</p></div></div>
+          <div style={{overflowX:"auto"}}>
+            <table className="mc-table">
+              <thead><tr><th>Metric</th><th>PINN</th><th>Plain NN</th><th>Better</th></tr></thead>
+              <tbody>{metrics.map((metric) => {
+                const pinnBetter = metric.lower ? metric.pinn < metric.plain : metric.pinn > metric.plain;
+                const tie = metric.pinn === metric.plain;
+                return <tr key={metric.key}><td>{metric.name}</td><td className={pinnBetter ? "mc-good" : ""}>{metric.pinn.toFixed(4)}</td><td className={!pinnBetter && !tie ? "mc-good" : ""}>{metric.plain.toFixed(4)}</td><td className="mc-good">{tie ? "Tie" : pinnBetter ? "PINN" : "Plain NN"}</td></tr>;
+              })}</tbody>
+            </table>
+          </div>
+          <p className="mc-footnote">Best model can differ by metric. R² is treated as higher-is-better; MAE and RMSE are lower-is-better.</p>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+// ======================================================
+// 8. LOSS ANALYSIS PAGE
+// ======================================================
+
+function LossAnalysisPage() {
+  const [backendExperimentData, setBackendExperimentData] = useState(null);
+  const [backendCustomResults, setBackendCustomResults] = useState(null);
+  const [lossApiError, setLossApiError] = useState("");
+  // Same three demonstration experiments as loss_analysis.py.
+  const experiments = [
+    {
+      name: "Experiment A",
+      data_loss: 0.2,
+      physics_loss: 0.8,
+      boundary_loss: 0.1,
+      data_weight: 1.0,
+      physics_weight: 1.0,
+      boundary_weight: 1.0,
+    },
+    {
+      name: "Experiment B",
+      data_loss: 0.15,
+      physics_loss: 0.3,
+      boundary_loss: 0.08,
+      data_weight: 1.0,
+      physics_weight: 2.0,
+      boundary_weight: 1.0,
+    },
+    {
+      name: "Experiment C",
+      data_loss: 0.25,
+      physics_loss: 0.2,
+      boundary_loss: 0.05,
+      data_weight: 1.0,
+      physics_weight: 0.5,
+      boundary_weight: 1.0,
+    },
+  ];
+
+  useEffect(() => {
+    let cancelled = false;
+    apiPost("/api/loss/analyze", { experiments })
+      .then((data) => {
+        if (!cancelled) {
+          setBackendExperimentData(data);
+          setLossApiError("");
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) setLossApiError(error.message);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  const [weights, setWeights] = useState({
+    data: 1.0,
+    physics: 1.0,
+    boundary: 1.0,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all(
+      experiments.map((experiment) =>
+        apiPost("/api/loss/calculate", {
+          data_loss: experiment.data_loss,
+          physics_loss: experiment.physics_loss,
+          boundary_loss: experiment.boundary_loss,
+          data_weight: weights.data,
+          physics_weight: weights.physics,
+          boundary_weight: weights.boundary,
+        })
+      )
+    )
+      .then((responses) => {
+        if (!cancelled) setBackendCustomResults(responses);
+      })
+      .catch((error) => {
+        if (!cancelled) setLossApiError(error.message);
+      });
+    return () => { cancelled = true; };
+  }, [weights]);
+
+  // Original experiment results use their own configured weights.
+  const results = experiments.map((experiment, index) => {
+    const apiExperiment = backendExperimentData?.experiments?.[index];
+    return {
+      ...experiment,
+      total_loss:
+        apiExperiment?.total_loss ??
+        calculateTotalLoss(
+          experiment.data_loss,
+          experiment.physics_loss,
+          experiment.boundary_loss,
+          experiment.data_weight,
+          experiment.physics_weight,
+          experiment.boundary_weight
+        ),
+    };
+  });
+
+  const bestExperiment = results.reduce((best, current) =>
+    current.total_loss < best.total_loss ? current : best
+  );
+
+  // Custom results use the values selected with the sliders.
+  const customResults = experiments.map((experiment, index) => ({
+    ...experiment,
+    total_loss:
+      backendCustomResults?.[index]?.total_loss ??
+      calculateTotalLoss(
+        experiment.data_loss,
+        experiment.physics_loss,
+        experiment.boundary_loss,
+        weights.data,
+        weights.physics,
+        weights.boundary
+      ),
+  }));
+
+  const customBest = customResults.reduce((best, current) =>
+    current.total_loss < best.total_loss ? current : best
+  );
+
+  function updateWeight(name, value) {
+    setWeights((previous) => ({
+      ...previous,
+      [name]: Number(value),
+    }));
+  }
+
+  return (
+    <>
+      <section className="page-heading">
+        <div>
+          <p className="eyebrow">
+            PHYSICS-INFORMED MODEL INTELLIGENCE
+          </p>
+          <h1>Loss Weighting Analysis</h1>
+          <p>
+            Explore how data, physics and boundary loss weights
+            affect the total PINN loss.
+          </p>
+        </div>
+
+        <div className="demo-badge">
+          ILLUSTRATIVE DEMO
+        </div>
+      </section>
+
+      <p className="monitor-info">
+        {lossApiError
+          ? `Backend unavailable: ${lossApiError}. Local fallback calculations are shown.`
+          : backendExperimentData
+            ? `Backend analysis connected · Best experiment: ${backendExperimentData.best_experiment || "received"}`
+            : "Loading loss analysis from backend..."}
+      </p>
+
+      {/* LOSS FORMULA */}
+
+      <section className="loss-formula-card">
+        <p className="eyebrow">WEIGHTED LOSS FUNCTION</p>
+
+        <h2>
+          L<sub>total</sub> = w<sub>d</sub>L<sub>data</sub> +
+          w<sub>p</sub>L<sub>physics</sub> +
+          w<sub>b</sub>L<sub>boundary</sub>
+        </h2>
+
+        <p>
+          Each weight controls the contribution of its corresponding
+          loss component to the total loss.
+        </p>
+      </section>
+
+      {/* WEIGHT CONTROLS */}
+
+      <section className="loss-section">
+        <div className="section-heading">
+          <div>
+            <h2>Adjust Loss Weights</h2>
+            <p>
+              Change the weights to explore different configurations.
+            </p>
+          </div>
+        </div>
+
+        <div className="weight-controls">
+          <div className="weight-control">
+            <div className="weight-label">
+              <label>Data Loss Weight</label>
+              <strong>{weights.data.toFixed(1)}</strong>
+            </div>
+
+            <input
+              type="range"
+              min="0"
+              max="5"
+              step="0.1"
+              value={weights.data}
+              onChange={(event) =>
+                updateWeight("data", event.target.value)
+              }
+            />
+
+            <small>Controls data-fitting contribution.</small>
+          </div>
+
+          <div className="weight-control">
+            <div className="weight-label">
+              <label>Physics Loss Weight</label>
+              <strong>{weights.physics.toFixed(1)}</strong>
+            </div>
+
+            <input
+              type="range"
+              min="0"
+              max="5"
+              step="0.1"
+              value={weights.physics}
+              onChange={(event) =>
+                updateWeight("physics", event.target.value)
+              }
+            />
+
+            <small>Controls physics-equation contribution.</small>
+          </div>
+
+          <div className="weight-control">
+            <div className="weight-label">
+              <label>Boundary Loss Weight</label>
+              <strong>{weights.boundary.toFixed(1)}</strong>
+            </div>
+
+            <input
+              type="range"
+              min="0"
+              max="5"
+              step="0.1"
+              value={weights.boundary}
+              onChange={(event) =>
+                updateWeight("boundary", event.target.value)
+              }
+            />
+
+            <small>Controls boundary-condition contribution.</small>
+          </div>
+        </div>
+
+        <button
+          className="reset-weight-button"
+          onClick={() =>
+            setWeights({
+              data: 1.0,
+              physics: 1.0,
+              boundary: 1.0,
+            })
+          }
+        >
+          Reset weights
+        </button>
+      </section>
+
+      {/* CUSTOM WEIGHT RESULTS */}
+
+      <section className="loss-section">
+        <div className="section-heading">
+          <div>
+            <h2>Custom Weight Results</h2>
+            <p>Calculated using your selected weights.</p>
+          </div>
+        </div>
+
+        <div className="custom-loss-grid">
+          <div className="custom-loss-card">
+            <span>Data Weight</span>
+            <h2>{weights.data.toFixed(1)}</h2>
+          </div>
+
+          <div className="custom-loss-card">
+            <span>Physics Weight</span>
+            <h2>{weights.physics.toFixed(1)}</h2>
+          </div>
+
+          <div className="custom-loss-card">
+            <span>Boundary Weight</span>
+            <h2>{weights.boundary.toFixed(1)}</h2>
+          </div>
+        </div>
+
+        <div className="custom-best-card">
+          <div>
+            <p className="eyebrow">
+              LOWEST CUSTOM WEIGHTED LOSS
+            </p>
+
+            <h2>{customBest.name}</h2>
+
+            <p>
+              Among the three demonstration experiments
+            </p>
+          </div>
+
+          <div className="custom-best-value">
+            {customBest.total_loss.toFixed(6)}
+          </div>
+        </div>
+
+        <div className="history-table-wrapper">
+          <table className="history-table">
+            <thead>
+              <tr>
+                <th>Experiment</th>
+                <th>Custom Total Loss</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {customResults.map((experiment) => (
+                <tr key={experiment.name}>
+                  <td>{experiment.name}</td>
+                  <td>{experiment.total_loss.toFixed(6)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* ORIGINAL EXPERIMENT COMPARISON */}
+
+      <section className="loss-section">
+        <div className="section-heading">
+          <div>
+            <h2>Experiment Comparison</h2>
+            <p>
+              Original experiment configurations from loss_analysis.py.
+            </p>
+          </div>
+        </div>
+
+        <div className="experiment-grid">
+          {results.map((experiment) => (
+            <div
+              className="experiment-card"
+              key={experiment.name}
+            >
+              <div className="experiment-heading">
+                <h3>{experiment.name}</h3>
+
+                {experiment.name === bestExperiment.name && (
+                  <span className="best-experiment-badge">
+                    Lowest loss
+                  </span>
+                )}
+              </div>
+
+              <div className="experiment-value">
+                {experiment.total_loss.toFixed(6)}
+              </div>
+
+              <p className="experiment-caption">
+                Total weighted loss
+              </p>
+
+              <div className="experiment-breakdown">
+                <div>
+                  <span>Data loss</span>
+                  <strong>
+                    {experiment.data_loss.toFixed(3)}
+                  </strong>
+                </div>
+
+                <div>
+                  <span>Physics loss</span>
+                  <strong>
+                    {experiment.physics_loss.toFixed(3)}
+                  </strong>
+                </div>
+
+                <div>
+                  <span>Boundary loss</span>
+                  <strong>
+                    {experiment.boundary_loss.toFixed(3)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="experiment-weights">
+                <span>Weights:</span>{" "}
+                D {experiment.data_weight} ·
+                P {experiment.physics_weight} ·
+                B {experiment.boundary_weight}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* LOSS CHART */}
+
+      <section className="loss-section">
+        <div className="section-heading">
+          <div>
+            <h2>Weighted Loss Comparison</h2>
+            <p>Original experiment total loss values.</p>
+          </div>
+        </div>
+
+        <div className="loss-chart">
+          {results.map((experiment) => (
+            <div
+              className="loss-chart-row"
+              key={experiment.name}
+            >
+              <span>{experiment.name}</span>
+
+              <div className="loss-chart-track">
+                <div
+                  className={`loss-chart-bar ${
+                    experiment.name === bestExperiment.name
+                      ? "best-loss-bar"
+                      : ""
+                  }`}
+                  style={{
+                    width: `${
+                      (experiment.total_loss /
+                        Math.max(
+                          ...results.map((item) => item.total_loss),
+                          0.001
+                        )) *
+                      100
+                    }%`,
+                  }}
+                />
+              </div>
+
+              <strong>
+                {experiment.total_loss.toFixed(4)}
+              </strong>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* RESULT SUMMARY */}
+
+      <section className="loss-result">
+        <CheckCircle size={25} />
+
+        <div>
+          <p className="eyebrow">ORIGINAL EXPERIMENT RESULT</p>
+
+          <h2>
+            {bestExperiment.name} has the lowest weighted loss
+          </h2>
+
+          <p>
+            Lowest total loss:{" "}
+            {bestExperiment.total_loss.toFixed(6)}.
+            This identifies the lowest value under the selected
+            weighted-loss objective. It does not by itself prove
+            better physical accuracy or generalization.
+          </p>
+        </div>
+      </section>
+    </>
+  );
+}
+
+
+// ======================================================
+// 9. OVERVIEW COMMAND CENTER
+// ======================================================
+
+function OverviewPage({
+  readings,
+  history,
+  lastUpdated,
+  backendStatus,
+  backendError,
+  backendMonitoring,
+  backendAlarms,
+  alarmHistory,
+  onNavigate,
+}) {
+  const activeAlarms = Array.isArray(backendAlarms?.alarms)
+    ? backendAlarms.alarms
+    : sensorConfig
+        .map((sensor) => ({
+          sensor: sensor.name,
+          value: readings[sensor.name],
+          unit: sensor.unit,
+          level: getStatus(readings[sensor.name], sensor.warning, sensor.critical),
+        }))
+        .filter((alarm) => alarm.level !== "NORMAL");
+
+  const recentEvents = alarmHistory.slice(0, 3);
+  const sensorCount = sensorConfig.length;
+  const statusCount = sensorConfig.filter((sensor) => {
+    const backendSensor = findBackendSensor(backendMonitoring?.sensors, sensor.name);
+    const status = String(
+      backendSensor?.status || getStatus(readings[sensor.name], sensor.warning, sensor.critical)
+    ).toUpperCase();
+    return status === "NORMAL";
+  }).length;
+
+  // These are the same illustrative experiments and sample comparison values
+  // already used by the detailed pages. They are not trained-model results.
+  const lossExperiments = [
+    { name: "Experiment A", data: 0.2, physics: 0.8, boundary: 0.1 },
+    { name: "Experiment B", data: 0.15, physics: 0.3, boundary: 0.08 },
+    { name: "Experiment C", data: 0.25, physics: 0.2, boundary: 0.05 },
+  ];
+  const comparison = { pinnMae: 1.0, nnMae: 9.0, pinnR2: 0.9988, nnR2: 0.8938 };
+  const lossMax = Math.max(...lossExperiments.flatMap((x) => [x.data, x.physics, x.boundary]));
+
+  return (
+    <div className="overview-command">
+      <section className="overview-heading">
+        <div>
+          <p className="eyebrow">AEROSPACE INTELLIGENCE PLATFORM</p>
+          <h1>Digital Twin Dashboard</h1>
+          <p>Monitor turbine simulation, model performance and sensor health in one place.</p>
+        </div>
+        <div className="overview-heading-status">
+          <span className="demo-badge">DEMO MODE</span>
+          <span className={`backend-chip ${backendStatus}`}>
+            <span className="status-dot" />
+            {backendStatus === "online" ? "Backend connected" : backendStatus === "checking" ? "Checking backend" : "Backend offline"}
+          </span>
+        </div>
+      </section>
+
+      {backendStatus === "offline" && (
+        <div className="overview-connection-warning">
+          Backend unavailable: {backendError || "Check that FastAPI is running on port 8000."}
+        </div>
+      )}
+
+      <section className="overview-kpis">
+        <button className="overview-kpi" onClick={() => onNavigate("Model Comparison")}>
+          <span>Model status</span>
+          <strong className="kpi-green">Demo ready</strong>
+          <small>PINN integration pending</small>
+        </button>
+        <button className="overview-kpi" onClick={() => onNavigate("Sensor Monitoring")}>
+          <span>Sensor channels</span>
+          <strong>{String(sensorCount).padStart(2, "0")}</strong>
+          <small>{statusCount} of {sensorCount} currently normal</small>
+        </button>
+        <button className={`overview-kpi ${activeAlarms.length ? "kpi-alert" : ""}`} onClick={() => onNavigate("Alarms")}>
+          <span>Active alarms</span>
+          <strong>{activeAlarms.length}</strong>
+          <small>{activeAlarms.length ? "Click to review alerts" : "No current threshold violations"}</small>
+        </button>
+        <button className="overview-kpi" onClick={() => onNavigate("Loss Analysis")}>
+          <span>Experiments</span>
+          <strong>03</strong>
+          <small>Illustrative loss comparisons</small>
+        </button>
+      </section>
+
+      <section className="overview-main-grid">
+        <div className="overview-panel overview-blade-panel">
+          <Blade3D compact={false} />
+        </div>
+
+        <div className="overview-side-stack">
+          <section className="overview-panel overview-live-panel">
+            <div className="overview-panel-title">
+              <h2>Live stats</h2>
+              <span className="mini-live-dot">● SIMULATED</span>
+            </div>
+            <div className="live-stat-grid">
+              <div><span>Temperature</span><strong className="stat-hot">{readings.Temperature.toFixed(1)} °C</strong></div>
+              <div><span>Pressure</span><strong>{readings.Pressure.toFixed(1)} bar</strong></div>
+              <div><span>Vibration</span><strong>{readings.Vibration.toFixed(1)} mm/s</strong></div>
+              <div><span>Sensor health</span><strong>{statusCount}/{sensorCount} normal</strong></div>
+            </div>
+            <p className="overview-updated">Last update: {lastUpdated || "Waiting for first reading"}</p>
+            <button className="text-link-button" onClick={() => onNavigate("Sensor Monitoring")}>Open sensor monitoring →</button>
+          </section>
+
+          <section className="overview-panel overview-recent-panel">
+            <div className="overview-panel-title">
+              <h2>Recent alarms</h2>
+              <button className="text-link-button" onClick={() => onNavigate("Alarms")}>View all →</button>
+            </div>
+            {recentEvents.length ? (
+              <div className="overview-event-list">
+                {recentEvents.map((event) => (
+                  <div className="overview-event" key={event.id}>
+                    <span className={`event-tag ${String(event.status).toLowerCase()}`}>{event.status}</span>
+                    <div><strong>{event.sensor}</strong><small>{event.value} {event.unit} · {event.time}</small></div>
+                  </div>
+                ))}
+              </div>
+            ) : activeAlarms.length ? (
+              <div className="overview-event-list">
+                {activeAlarms.slice(0, 3).map((alarm, index) => (
+                  <div className="overview-event" key={`${alarm.sensor}-${index}`}>
+                    <span className={`event-tag ${String(alarm.level || alarm.status || "warning").toLowerCase()}`}>
+                      {String(alarm.level || alarm.status || "WARNING")}
+                    </span>
+                    <div><strong>{alarm.sensor || "Sensor alert"}</strong><small>{alarm.message || "Threshold condition detected"}</small></div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="overview-no-events"><CheckCircle size={22} /><span>No recent alarm events</span><small>New threshold events will appear here.</small></div>
+            )}
+          </section>
+        </div>
+      </section>
+
+      <section className="overview-bottom-grid">
+        <button className="overview-panel overview-preview-card" onClick={() => onNavigate("Loss Analysis")}>
+          <div className="overview-panel-title">
+            <h2>Loss components</h2>
+            <span className="preview-link">Open analysis ↗</span>
+          </div>
+          <p className="overview-card-subtitle">Data, physics and boundary loss across three demo experiments</p>
+          <div className="loss-bars">
+            {lossExperiments.map((experiment) => (
+              <div className="loss-bar-group" key={experiment.name}>
+                <span>{experiment.name.replace("Experiment ", "")}</span>
+                <div className="loss-bar-track"><i className="loss-data" style={{ width: `${experiment.data / lossMax * 100}%` }} /></div>
+                <div className="loss-bar-track"><i className="loss-physics" style={{ width: `${experiment.physics / lossMax * 100}%` }} /></div>
+                <div className="loss-bar-track"><i className="loss-boundary" style={{ width: `${experiment.boundary / lossMax * 100}%` }} /></div>
+              </div>
+            ))}
+          </div>
+          <div className="overview-legend">
+            <span><i className="legend-data" />Data</span>
+            <span><i className="legend-physics" />Physics</span>
+            <span><i className="legend-boundary" />Boundary</span>
+          </div>
+          <small className="overview-disclaimer">Illustrative experiment inputs · Not live training history</small>
+        </button>
+
+        <button className="overview-panel overview-preview-card" onClick={() => onNavigate("Model Comparison")}>
+          <div className="overview-panel-title">
+            <h2>PINN vs Plain NN</h2>
+            <span className="preview-link">Open comparison ↗</span>
+          </div>
+          <p className="overview-card-subtitle">Current sample evaluation metrics</p>
+          <div className="comparison-preview">
+            <div className="comparison-preview-metric">
+              <span>MAE · lower is better</span>
+              <div className="comparison-track"><i style={{ width: `${comparison.pinnMae / 10 * 100}%` }} /></div>
+              <small>PINN {comparison.pinnMae.toFixed(2)} · Plain NN {comparison.nnMae.toFixed(2)}</small>
+            </div>
+            <div className="comparison-preview-metric">
+              <span>R² · closer to 1 is better</span>
+              <div className="comparison-track comparison-track-r2"><i style={{ width: `${comparison.pinnR2 * 100}%` }} /></div>
+              <small>PINN {comparison.pinnR2.toFixed(4)} · Plain NN {comparison.nnR2.toFixed(4)}</small>
+            </div>
+          </div>
+          <div className="overview-comparison-foot">
+            <span className="comparison-model-dot pinn-dot" /> PINN
+            <span className="comparison-model-dot nn-dot" /> Plain NN
+          </div>
+          <small className="overview-disclaimer">Illustrative sample arrays · Validate with trained models and test data</small>
+        </button>
+      </section>
+
+      <section className="overview-footer-strip">
+        <div><span className="resource-icon">◇</span><span><strong>Blade mesh</strong><small>Interactive mesh loaded by 3D viewer</small></span></div>
+        <div><span className="resource-icon">⌁</span><span><strong>Collocation points</strong><small>5,000 generated points · geometry workflow</small></span></div>
+        <div><span className="resource-icon">◷</span><span><strong>Monitoring interval</strong><small>Simulated readings update every 2 seconds</small></span></div>
+      </section>
+    </div>
+  );
+}
+
+// ======================================================
+// 10. MAIN APPLICATION
+// ======================================================
+
+function App() {
+  const [activePage, setActivePage] = useState("Overview");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  // Sensor readings
+  const [readings, setReadings] = useState({
+    Temperature: 750,
+    Pressure: 12,
+    Vibration: 3.5,
+  });
+
+  // Sensor chart history
+  const [history, setHistory] = useState({
+    Temperature: Array(20).fill(750),
+    Pressure: Array(20).fill(12),
+    Vibration: Array(20).fill(3.5),
+  });
+
+  const [lastUpdated, setLastUpdated] = useState("--");
+
+  // Alarm event history
+  const [alarmHistory, setAlarmHistory] = useState([]);
+
+  const [backendStatus, setBackendStatus] = useState("checking");
+  const [backendMonitoring, setBackendMonitoring] = useState(null);
+  const [backendAlarms, setBackendAlarms] = useState(null);
+  const [backendError, setBackendError] = useState("");
+
+  // Track previous sensor status to avoid duplicate events
+  const previousStatuses = useRef({
+    Temperature: "NORMAL",
+    Pressure: "NORMAL",
+    Vibration: "NORMAL",
+  });
+
+  // ====================================================
+  // SENSOR SIMULATION
+  // ====================================================
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setReadings((previous) => {
+        const next = {
+          Temperature: Math.max(
+            650,
+            Math.min(
+              950,
+              previous.Temperature +
+                (Math.random() - 0.48) * 35
+            )
+          ),
+
+          Pressure: Math.max(
+            8,
+            Math.min(
+              23,
+              previous.Pressure +
+                (Math.random() - 0.48) * 1.5
+            )
+          ),
+
+          Vibration: Math.max(
+            2,
+            Math.min(
+              10,
+              previous.Vibration +
+                (Math.random() - 0.48) * 0.8
+            )
+          ),
+        };
+
+        setHistory((oldHistory) => ({
+          Temperature: [
+            ...oldHistory.Temperature.slice(1),
+            next.Temperature,
+          ],
+
+          Pressure: [
+            ...oldHistory.Pressure.slice(1),
+            next.Pressure,
+          ],
+
+          Vibration: [
+            ...oldHistory.Vibration.slice(1),
+            next.Vibration,
+          ],
+        }));
+
+        setLastUpdated(new Date().toLocaleTimeString());
+
+        return next;
+      });
+    }, 2000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  // ====================================================
+  // FASTAPI CONNECTION + SENSOR API UPDATES
+  // ====================================================
+
+  useEffect(() => {
+    let cancelled = false;
+    apiGet("/api/health")
+      .then(() => {
+        if (!cancelled) {
+          setBackendStatus("online");
+          setBackendError("");
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setBackendStatus("offline");
+          setBackendError(error.message);
+        }
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const payload = {
+      readings: {
+        temperature: readings.Temperature,
+        pressure: readings.Pressure,
+        vibration: readings.Vibration,
+      },
+    };
+
+    Promise.all([
+      apiPost("/api/monitoring", payload),
+      apiPost("/api/alarms", payload),
+    ])
+      .then(([monitoringData, alarmData]) => {
+        if (!cancelled) {
+          setBackendMonitoring(monitoringData);
+          setBackendAlarms(alarmData);
+          setBackendStatus("online");
+          setBackendError("");
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setBackendStatus("offline");
+          setBackendError(error.message);
+        }
+      });
+
+    return () => { cancelled = true; };
+  }, [readings]);
+
+  // ====================================================
+  // AUTOMATIC ALARM DETECTION
+  // ====================================================
+
+  useEffect(() => {
+    sensorConfig.forEach((sensor) => {
+      const value = readings[sensor.name];
+
+      const currentStatus = getStatus(
+        value,
+        sensor.warning,
+        sensor.critical
+      );
+
+      const previousStatus =
+        previousStatuses.current[sensor.name];
+
+      if (currentStatus !== previousStatus) {
+        previousStatuses.current[sensor.name] = currentStatus;
+
+        const event = {
+          id: `${Date.now()}-${sensor.name}-${currentStatus}`,
+          sensor: sensor.name,
+          value: value.toFixed(1),
+          unit: sensor.unit,
+          status: currentStatus,
+          time: new Date().toLocaleTimeString(),
+        };
+
+        setAlarmHistory((oldHistory) =>
+          [event, ...oldHistory].slice(0, 50)
+        );
+      }
+    });
+  }, [readings]);
+
+  // ====================================================
+  // PAGE SELECTION
+  // ====================================================
+
+  const isLossAnalysis = activePage === "Loss Analysis";
+  const isComparison = activePage === "Model Comparison";
+  const isMonitoring = activePage === "Sensor Monitoring";
+  const isAlarms = activePage === "Alarms";
+
+  // ====================================================
+  // MAIN UI
+  // ====================================================
+
+  return (
+    <div className="app-shell">
+
+      {/* SIDEBAR */}
+
+      <aside
+        className={`sidebar ${
+          sidebarOpen ? "" : "sidebar-closed"
+        }`}
+      >
+        <div className="sidebar-brand">
+          <div className="brand-icon">
+            <Plane size={22} />
+          </div>
+
+          {sidebarOpen && (
+            <div>
+              <h2>AeroTwin</h2>
+              <span>Digital Twin Platform</span>
+            </div>
+          )}
+        </div>
+
+        <div className="nav-heading">
+          {sidebarOpen ? "WORKSPACE" : ""}
+        </div>
+
+        <nav className="navigation">
+          {navigation.map((item) => {
+            const Icon = item.icon;
+
+            return (
+              <button
+                key={item.name}
+                className={`nav-item ${
+                  activePage === item.name ? "active" : ""
+                }`}
+                onClick={() => setActivePage(item.name)}
+                title={item.name}
+              >
+                <Icon size={19} />
+                {sidebarOpen && <span>{item.name}</span>}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="sidebar-bottom">
+          <button className="nav-item" title="Settings">
+            <Settings size={19} />
+            {sidebarOpen && <span>Settings</span>}
+          </button>
+
+          {sidebarOpen && (
+            <div className="team-label">
+              <span className="status-dot"></span>
+              Group 38 · Online
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* MAIN AREA */}
+
+      <main className="main-area">
+        
+        <div className="page-content">
+
+          {/* LOSS ANALYSIS */}
+
+          {isLossAnalysis ? (
+            <LossAnalysisPage />
+
+          /* MODEL COMPARISON */
+
+          ) : isComparison ? (
+            <ComparisonPage />
+
+          /* SENSOR MONITORING */
+
+          ) : isMonitoring ? (
+            <MonitoringPage
+              readings={readings}
+              history={history}
+              lastUpdated={lastUpdated}
+              backendMonitoring={backendMonitoring}
+            />
+
+          /* ALARMS */
+
+          ) : isAlarms ? (
+            <AlarmPage
+              readings={readings}
+              alarmHistory={alarmHistory}
+              backendAlarms={backendAlarms}
+            />
+
+          /* OVERVIEW */
+
+          ) : (
+            <OverviewPage
+              readings={readings}
+              history={history}
+              lastUpdated={lastUpdated}
+              backendStatus={backendStatus}
+              backendError={backendError}
+              backendMonitoring={backendMonitoring}
+              backendAlarms={backendAlarms}
+              alarmHistory={alarmHistory}
+              onNavigate={setActivePage}
+            />
+          )}
+
+          <footer>
+            AeroTwin · Group 38 · Digital Twin Module
+          </footer>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default App;
