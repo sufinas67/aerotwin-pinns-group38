@@ -529,13 +529,20 @@ function AlarmPage({ readings, alarmHistory, backendAlarms }) {
 function ComparisonPage() {
   const [comparisonData, setComparisonData] = useState(null);
   const [comparisonError, setComparisonError] = useState("");
+  const [view, setView] = useState("Overall");
+
+  // These are the sample test vectors currently accepted by comparison.py.
+  // Replace them with predictions from the trained models when available.
+  const actual = [100,  120, 140, 160, 180];
+  const pinnPredictions = [101, 119, 141, 159, 181];
+  const nnPredictions = [110, 115, 150, 170, 190];
 
   useEffect(() => {
     let cancelled = false;
     apiPost("/api/comparison", {
-      actual: [100, 120, 140, 160, 180],
-      pinn_predictions: [101, 119, 141, 159, 181],
-      nn_predictions: [110, 115, 150, 170, 190],
+      actual,
+      pinn_predictions: pinnPredictions,
+      nn_predictions: nnPredictions,
     })
       .then((data) => {
         if (!cancelled) {
@@ -548,229 +555,233 @@ function ComparisonPage() {
       });
     return () => { cancelled = true; };
   }, []);
-  // Values are returned by FastAPI using the sample arrays above.
-  const pinn = {
-    mae: comparisonData?.PINN?.MAE ?? 1.0,
-    rmse: comparisonData?.PINN?.RMSE ?? 1.0,
-    r2: comparisonData?.PINN?.R2 ?? 0.9988,
-  };
 
+  const pinn = {
+    mae: Number(comparisonData?.PINN?.MAE ?? 1),
+    rmse: Number(comparisonData?.PINN?.RMSE ?? 1),
+    r2: Number(comparisonData?.PINN?.R2 ?? 0.9988),
+  };
   const plainMetrics = comparisonData?.Plain_NN || {};
   const plain = {
-    mae: plainMetrics.MAE ?? 9.0,
-    rmse: plainMetrics.RMSE ?? 9.2195,
-    r2: plainMetrics.R2 ?? 0.8938,
+    mae: Number(plainMetrics.MAE ?? 9),
+    rmse: Number(plainMetrics.RMSE ?? 9.2195),
+    r2: Number(plainMetrics.R2 ?? 0.8938),
   };
 
   const metrics = [
-    {
-      name: "MAE",
-      description: "Mean Absolute Error",
-      pinn: pinn.mae,
-      plain: plain.mae,
-      max: 10,
-      better: "Lower is better",
-    },
-    {
-      name: "RMSE",
-      description: "Root Mean Squared Error",
-      pinn: pinn.rmse,
-      plain: plain.rmse,
-      max: 10,
-      better: "Lower is better",
-    },
-    {
-      name: "R² Score",
-      description: "Coefficient of Determination",
-      pinn: pinn.r2,
-      plain: plain.r2,
-      max: 1,
-      better: "Closer to 1 is better",
-    },
+    { key: "mae", name: "MAE", description: "Mean Absolute Error", pinn: pinn.mae, plain: plain.mae, lower: true },
+    { key: "rmse", name: "RMSE", description: "Root Mean Squared Error", pinn: pinn.rmse, plain: plain.rmse, lower: true },
+    { key: "r2", name: "R² Score", description: "Coefficient of Determination", pinn: pinn.r2, plain: plain.r2, lower: false },
   ];
 
+  const improvement = (metric) => {
+    if (!Number.isFinite(metric.pinn) || !Number.isFinite(metric.plain) || metric.plain === 0) return null;
+    const value = metric.lower
+      ? ((metric.plain - metric.pinn) / Math.abs(metric.plain)) * 100
+      : ((metric.pinn - metric.plain) / Math.abs(metric.plain)) * 100;
+    return Number.isFinite(value) ? value : null;
+  };
+
+  const chartWidth = 640;
+  const chartHeight = 230;
+  const minY = 90;
+  const maxY = 200;
+  const chartPoints = (values) => values.map((value, index) => {
+    const x = 38 + (index / (values.length - 1)) * (chartWidth - 58);
+    const y = chartHeight - 28 - ((value - minY) / (maxY - minY)) * (chartHeight - 55);
+    return `${x},${y}`;
+  }).join(" ");
+
+  const betterModel = comparisonData?.better_model || (
+    pinn.rmse < plain.rmse ? "PINN" : pinn.rmse > plain.rmse ? "Plain_NN" : "Tie"
+  );
+
   return (
-    <>
-      <section className="page-heading">
+    <div className="mc-page">
+      <style>{`
+        .mc-page{color:#e8eef8;width:100%;min-width:0}
+        .mc-page *{box-sizing:border-box}
+        .mc-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin:2px 0 26px}
+        .mc-eyebrow{color:#48a0ff;font-size:12px;font-weight:800;letter-spacing:1.5px;margin:0 0 10px}
+        .mc-heading h1{font-size:clamp(28px,3vw,42px);line-height:1.12;margin:0 0 9px;color:#f3f6fc}
+        .mc-heading p:last-child{margin:0;color:#9eb3cf;font-size:15px}
+        .mc-status{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+        .mc-pill{border-radius:12px;padding:10px 14px;background:#142b43;color:#65f0ca;font-size:12px;font-weight:800;white-space:nowrap}
+        .mc-connected{color:#35e5a4;font-size:13px;font-weight:700;white-space:nowrap}
+        .mc-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#20d99a;margin-right:7px}
+        .mc-notice{padding:10px 13px;border-radius:10px;background:#111f32;border:1px solid #243750;color:#9fb6d2;font-size:13px;margin:0 0 18px}
+        .mc-notice.error{border-color:#713b42;color:#ffb1b1}
+        .mc-models{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-bottom:20px}
+        .mc-model{position:relative;overflow:hidden;min-height:150px;padding:22px 24px;border-radius:17px;background:linear-gradient(120deg,#10223a,#111c30);border:1px solid #25415e}
+        .mc-model.pinn{border:1px solid #078bfa;box-shadow:inset 0 2px #078bfa}
+        .mc-model.nn{border:1px solid #9c6bfa;box-shadow:inset 0 2px #9c6bfa}
+        .mc-model-top{display:flex;align-items:center;gap:14px;margin-bottom:15px}
+        .mc-model-icon{width:48px;height:48px;display:grid;place-items:center;border-radius:13px;background:#12345b;color:#38bdf8;font-size:24px;font-weight:900}
+        .mc-model.nn .mc-model-icon{background:#34205d;color:#c4a2ff}
+        .mc-model-tag{font-size:10px;letter-spacing:1px;color:#7ebcff;font-weight:800}
+        .mc-model h2{font-size:19px;margin:4px 0 5px;color:#f2f6ff}
+        .mc-model p{font-size:13px;color:#a8bad2;margin:0}
+        .mc-points{display:flex;gap:20px;flex-wrap:wrap;color:#54e9bb;font-size:12px;font-weight:650}
+        .mc-points span:before{content:'✓';margin-right:7px;font-size:16px}
+        .mc-panel{background:#111e31;border:1px solid #263b56;border-radius:17px;padding:18px;margin-bottom:19px;min-width:0}
+        .mc-panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+        .mc-panel-head h2{font-size:19px;margin:0 0 4px;color:#f1f5fc}
+        .mc-panel-head p{font-size:12px;color:#9db2cd;margin:0}
+        .mc-tabs{display:flex;gap:7px;flex-wrap:wrap}
+        .mc-tabs button{border:0;border-radius:9px;padding:10px 14px;background:#1b2c45;color:#aebed3;font-weight:700;cursor:pointer}
+        .mc-tabs button.active{background:#176cf0;color:white;box-shadow:0 4px 14px #176cf044}
+        .mc-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+        .mc-metric{background:#0d192a;border:1px solid #263b56;border-radius:13px;padding:16px;min-width:0}
+        .mc-metric h3{font-size:19px;color:#55a5ff;margin:0 0 3px}
+        .mc-metric>p{font-size:11px;color:#9db2cd;margin:0 0 17px}
+        .mc-improve{display:inline-block;background:#064b42;color:#54edbf;border-radius:8px;padding:6px 9px;font-size:12px;font-weight:800;margin-bottom:15px}
+        .mc-values{display:flex;justify-content:space-between;gap:10px;margin-bottom:13px}
+        .mc-values div{display:grid;gap:5px}
+        .mc-values span,.mc-bar-label{font-size:11px;color:#9db2cd}
+        .mc-values strong{font-size:18px;color:#f4f7fc;font-variant-numeric:tabular-nums}
+        .mc-values .primary strong{color:#3de2b1}
+        .mc-barline{display:grid;grid-template-columns:45px minmax(0,1fr);align-items:center;gap:9px;margin-top:9px}
+        .mc-track{height:10px;border-radius:20px;background:#25364e;overflow:hidden}
+        .mc-fill{height:100%;border-radius:20px;background:#2684ff}
+        .mc-fill.nn{background:#a77af7}
+        .mc-metric small{display:block;color:#8ea5c1;font-size:10px;margin-top:12px}
+        .mc-lower{display:grid;grid-template-columns:1.1fr .9fr;gap:16px}
+        .mc-chart{width:100%;height:auto;display:block}
+        .mc-legend{display:flex;gap:18px;flex-wrap:wrap;color:#c8d4e5;font-size:12px;margin-top:8px}
+        .mc-legend span:before{content:'';display:inline-block;width:18px;height:3px;border-radius:3px;background:var(--legend);vertical-align:middle;margin-right:7px}
+        .mc-table{width:100%;border-collapse:collapse;font-size:13px}
+        .mc-table th,.mc-table td{padding:13px 12px;text-align:left;border-bottom:1px solid #263b56}
+        .mc-table th{color:#9fb4d0;background:#162943}
+        .mc-table td{color:#e6edf8}
+        .mc-good{color:#43e4b3!important;font-weight:800}
+        .mc-empty{padding:35px 18px;text-align:center;color:#9fb2ca;background:#0d192a;border:1px dashed #344a66;border-radius:12px}
+        .mc-footnote{font-size:11px;color:#8298b5;margin:12px 0 0;line-height:1.5}
+        @media(max-width:1050px){.mc-lower{grid-template-columns:1fr}}
+        @media(max-width:760px){.mc-heading{flex-direction:column}.mc-status{justify-content:flex-start}.mc-models,.mc-metrics{grid-template-columns:1fr}.mc-panel{padding:14px}.mc-values strong{font-size:16px}.mc-table{font-size:11px}.mc-table th,.mc-table td{padding:10px 7px}}
+      `}</style>
+
+      <section className="mc-heading">
         <div>
-          <p className="eyebrow">
-            MODEL PERFORMANCE INTELLIGENCE
-          </p>
+          <p className="mc-eyebrow">MODEL PERFORMANCE INTELLIGENCE</p>
           <h1>PINN vs Neural Network</h1>
-          <p>
-            Evaluate physics-informed and plain neural network models.
-          </p>
+          <p>Compare physics-informed and plain neural network models for turbine temperature prediction.</p>
         </div>
-
-        <div className="demo-badge">
-          ILLUSTRATIVE DEMO
+        <div className="mc-status">
+          <span className="mc-pill">{comparisonError ? "DEMO FALLBACK" : "MODEL EVALUATION"}</span>
+          <span className="mc-connected"><i className="mc-dot" />{comparisonData ? "Backend connected" : comparisonError ? "Backend unavailable" : "Connecting..."}</span>
         </div>
       </section>
 
-      {comparisonError ? (
-        <p className="monitor-info">Backend unavailable: {comparisonError}. Showing illustrative fallback values.</p>
-      ) : (
-        <p className="monitor-info">
-          {comparisonData ? `Backend result: ${comparisonData.better_model || "received"}` : "Loading comparison from backend..."}
-        </p>
-      )}
+      {comparisonError && <p className="mc-notice error">Backend unavailable: {comparisonError}. Showing clearly labelled sample results.</p>}
+      {!comparisonError && !comparisonData && <p className="mc-notice">Loading model evaluation from FastAPI…</p>}
+      {comparisonData && <p className="mc-notice">Backend result: {betterModel === "Plain_NN" ? "Plain Neural Network" : betterModel} · Metrics calculated by your comparison API.</p>}
 
-      <section className="comparison-model-grid">
-        <div className="comparison-model-card pinn-card">
-          <div className="comparison-model-icon">
-            <Brain size={24} />
+      <section className="mc-models">
+        <article className="mc-model pinn">
+          <div className="mc-model-top">
+            <div className="mc-model-icon"><Brain size={26}/></div>
+            <div><span className="mc-model-tag">MODEL 01</span><h2>Physics-Informed Neural Network (PINN)</h2><p>Incorporates governing physics (PDE) constraints for better generalization.</p></div>
           </div>
-          <span>MODEL 01</span>
-          <h2>Physics-Informed Neural Network</h2>
-          <p>PINN</p>
-          <div className="model-result">
-            <CheckCircle size={17} />
-            Better demo metrics
+          <div className="mc-points"><span>Physics constraints</span><span>Physics-guided learning</span><span>Generalization objective</span></div>
+        </article>
+        <article className="mc-model nn">
+          <div className="mc-model-top">
+            <div className="mc-model-icon"><Activity size={26}/></div>
+            <div><span className="mc-model-tag">MODEL 02</span><h2>Plain Neural Network (NN)</h2><p>Data-driven neural network without explicit physics constraints.</p></div>
           </div>
-        </div>
-
-        <div className="comparison-model-card plain-card">
-          <div className="comparison-model-icon">
-            <Activity size={24} />
-          </div>
-          <span>MODEL 02</span>
-          <h2>Plain Neural Network</h2>
-          <p>
-            Standard neural network without physics constraints
-          </p>
-          <div className="model-result neutral-result">
-            Baseline model
-          </div>
-        </div>
+          <div className="mc-points"><span>Baseline model</span><span>Data-driven</span><span>No PDE constraint</span></div>
+        </article>
       </section>
 
-      <section className="comparison-section">
-        <div className="section-heading">
-          <div>
-            <h2>Performance Metrics</h2>
-            <p>Side-by-side model evaluation</p>
+      <section className="mc-panel">
+        <div className="mc-panel-head">
+          <div><h2>Performance Metrics</h2><p>Side-by-side evaluation using the same test observations.</p></div>
+          <div className="mc-tabs">
+            {["Overall", "Per Epoch", "Tabular"].map((item) => <button key={item} className={view === item ? "active" : ""} onClick={() => setView(item)}>{item}</button>)}
           </div>
-          <ChartLine size={21} color="#60a5fa" />
         </div>
 
-        <div className="comparison-metric-grid">
-          {metrics.map((metric) => (
-            <div
-              className="comparison-metric-card"
-              key={metric.name}
-            >
-              <h3>{metric.name}</h3>
-              <p>{metric.description}</p>
-
-              <div className="metric-values">
-                <div>
-                  <span>PINN</span>
-                  <strong>{metric.pinn.toFixed(4)}</strong>
+        {view === "Overall" && (
+          <div className="mc-metrics">
+            {metrics.map((metric) => {
+              const change = improvement(metric);
+              const max = metric.key === "r2" ? 1 : Math.max(metric.pinn, metric.plain, 0.0001);
+              const pinnWidth = Math.max(2, Math.min(100, (metric.pinn / max) * 100));
+              const nnWidth = Math.max(2, Math.min(100, (metric.plain / max) * 100));
+              return <article className="mc-metric" key={metric.key}>
+                <h3>{metric.name}</h3><p>{metric.description}</p>
+                {change !== null && <span className="mc-improve">{change >= 0 ? "↑" : "↓"} {Math.abs(change).toFixed(1)}% {change >= 0 ? "improvement" : "difference"}</span>}
+                <div className="mc-values">
+                  <div className="primary"><span>PINN</span><strong>{metric.pinn.toFixed(4)}</strong></div>
+                  <div style={{textAlign:"right"}}><span>Plain NN</span><strong>{metric.plain.toFixed(4)}</strong></div>
                 </div>
-
-                <div>
-                  <span>Plain NN</span>
-                  <strong>{metric.plain.toFixed(4)}</strong>
-                </div>
-              </div>
-
-              <div className="metric-bars">
-                <div className="metric-bar-row">
-                  <span>PINN</span>
-                  <div className="metric-bar-track">
-                    <div
-                      className="metric-bar pinn-bar"
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          (metric.pinn / metric.max) * 100
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div className="metric-bar-row">
-                  <span>Plain</span>
-                  <div className="metric-bar-track">
-                    <div
-                      className="metric-bar plain-bar"
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          (metric.plain / metric.max) * 100
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <small>{metric.better}</small>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="comparison-section">
-        <div className="section-heading">
-          <div>
-            <h2>Detailed Comparison</h2>
-            <p>Evaluation results for both models</p>
+                <div className="mc-barline"><span className="mc-bar-label">PINN</span><div className="mc-track"><div className="mc-fill" style={{width:`${pinnWidth}%`}}/></div></div>
+                <div className="mc-barline"><span className="mc-bar-label">Plain</span><div className="mc-track"><div className="mc-fill nn" style={{width:`${nnWidth}%`}}/></div></div>
+                <small>{metric.lower ? "Lower is better" : "Closer to 1 is better"}</small>
+              </article>;
+            })}
           </div>
-        </div>
+        )}
 
-        <div className="history-table-wrapper">
-          <table className="history-table">
-            <thead>
-              <tr>
-                <th>Metric</th>
-                <th>PINN</th>
-                <th>Plain Neural Network</th>
-                <th>Preferred</th>
-              </tr>
-            </thead>
+        {view === "Per Epoch" && (
+          <div className="mc-empty">
+            <strong>Epoch-wise metrics are not available yet.</strong>
+            <p>Your current comparison.py calculates final MAE, RMSE and R² only. Connect training-history data to enable this view; no epoch results are fabricated.</p>
+          </div>
+        )}
 
-            <tbody>
-              <tr>
-                <td>MAE</td>
-                <td>{pinn.mae.toFixed(4)}</td>
-                <td>{plain.mae.toFixed(4)}</td>
-                <td>{comparisonData?.better_model || "PINN"}</td>
-              </tr>
-              <tr>
-                <td>RMSE</td>
-                <td>{pinn.rmse.toFixed(4)}</td>
-                <td>{plain.rmse.toFixed(4)}</td>
-                <td>{comparisonData?.better_model || "PINN"}</td>
-              </tr>
-              <tr>
-                <td>R² Score</td>
-                <td>{pinn.r2.toFixed(4)}</td>
-                <td>{plain.r2.toFixed(4)}</td>
-                <td>{comparisonData?.better_model || "PINN"}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        {view === "Tabular" && (
+          <div style={{overflowX:"auto"}}>
+            <table className="mc-table">
+              <thead><tr><th>Metric</th><th>PINN</th><th>Plain NN</th><th>Preferred by metric</th></tr></thead>
+              <tbody>{metrics.map((metric) => {
+                const pinnBetter = metric.lower ? metric.pinn < metric.plain : metric.pinn > metric.plain;
+                const tie = metric.pinn === metric.plain;
+                return <tr key={metric.key}><td>{metric.name}</td><td className={pinnBetter ? "mc-good" : ""}>{metric.pinn.toFixed(4)}</td><td className={!pinnBetter && !tie ? "mc-good" : ""}>{metric.plain.toFixed(4)}</td><td>{tie ? "Tie" : pinnBetter ? "PINN" : "Plain NN"}</td></tr>;
+              })}</tbody>
+            </table>
+          </div>
+        )}
+        <p className="mc-footnote">The current API is being called with five illustrative sample observations. These metrics are not evidence of trained-model accuracy.</p>
       </section>
 
-      <section className="comparison-result">
-        <div className="result-icon">
-          <CheckCircle size={26} />
-        </div>
+      <div className="mc-lower">
+        <section className="mc-panel">
+          <div className="mc-panel-head"><div><h2>Prediction vs Ground Truth</h2><p>Temperature values for the current sample test set.</p></div></div>
+          <svg className="mc-chart" viewBox={`0 0 ${chartWidth} ${chartHeight}`} role="img" aria-label="Ground truth and model prediction comparison chart">
+            {[100,125,150,175,200].map((tick) => {
+              const y = chartHeight - 28 - ((tick-minY)/(maxY-minY))*(chartHeight-55);
+              return <g key={tick}><line x1="38" y1={y} x2={chartWidth-20} y2={y} stroke="#263b56" strokeDasharray="4 5"/><text x="29" y={y+4} fill="#91a7c2" fontSize="11" textAnchor="end">{tick}</text></g>;
+            })}
+            <line x1="38" y1="12" x2="38" y2={chartHeight-28} stroke="#7186a1"/>
+            <line x1="38" y1={chartHeight-28} x2={chartWidth-20} y2={chartHeight-28} stroke="#7186a1"/>
+            <polyline points={chartPoints(actual)} fill="none" stroke="#f5f7fb" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+            <polyline points={chartPoints(pinnPredictions)} fill="none" stroke="#18d5d0" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+            <polyline points={chartPoints(nnPredictions)} fill="none" stroke="#f6a900" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+            {actual.map((value,index)=><text key={index} x={38+(index/(actual.length-1))*(chartWidth-58)} y={chartHeight-8} fill="#91a7c2" fontSize="10" textAnchor="middle">{index+1}</text>)}
+            <text x="340" y={chartHeight-1} fill="#91a7c2" fontSize="10" textAnchor="middle">Sample index</text>
+          </svg>
+          <div className="mc-legend">
+            <span style={{"--legend":"#f5f7fb"}}>Ground truth</span><span style={{"--legend":"#18d5d0"}}>PINN</span><span style={{"--legend":"#f6a900"}}>Plain NN</span>
+          </div>
+        </section>
 
-        <div>
-          <p className="eyebrow">DEMO RESULT</p>
-          <h2>PINN performs better in this example</h2>
-          <p>
-            The illustrative PINN results have lower MAE and RMSE
-            and a higher R² score. Actual performance must be
-            evaluated using trained models and test data.
-          </p>
-        </div>
-      </section>
-    </>
+        <section className="mc-panel">
+          <div className="mc-panel-head"><div><h2>Performance Summary</h2><p>Quantitative comparison of both models.</p></div></div>
+          <div style={{overflowX:"auto"}}>
+            <table className="mc-table">
+              <thead><tr><th>Metric</th><th>PINN</th><th>Plain NN</th><th>Better</th></tr></thead>
+              <tbody>{metrics.map((metric) => {
+                const pinnBetter = metric.lower ? metric.pinn < metric.plain : metric.pinn > metric.plain;
+                const tie = metric.pinn === metric.plain;
+                return <tr key={metric.key}><td>{metric.name}</td><td className={pinnBetter ? "mc-good" : ""}>{metric.pinn.toFixed(4)}</td><td className={!pinnBetter && !tie ? "mc-good" : ""}>{metric.plain.toFixed(4)}</td><td className="mc-good">{tie ? "Tie" : pinnBetter ? "PINN" : "Plain NN"}</td></tr>;
+              })}</tbody>
+            </table>
+          </div>
+          <p className="mc-footnote">Best model can differ by metric. R² is treated as higher-is-better; MAE and RMSE are lower-is-better.</p>
+        </section>
+      </div>
+    </div>
   );
 }
 
@@ -1244,8 +1255,214 @@ function LossAnalysisPage() {
   );
 }
 
+
 // ======================================================
-// 9. MAIN APPLICATION
+// 9. OVERVIEW COMMAND CENTER
+// ======================================================
+
+function OverviewPage({
+  readings,
+  history,
+  lastUpdated,
+  backendStatus,
+  backendError,
+  backendMonitoring,
+  backendAlarms,
+  alarmHistory,
+  onNavigate,
+}) {
+  const activeAlarms = Array.isArray(backendAlarms?.alarms)
+    ? backendAlarms.alarms
+    : sensorConfig
+        .map((sensor) => ({
+          sensor: sensor.name,
+          value: readings[sensor.name],
+          unit: sensor.unit,
+          level: getStatus(readings[sensor.name], sensor.warning, sensor.critical),
+        }))
+        .filter((alarm) => alarm.level !== "NORMAL");
+
+  const recentEvents = alarmHistory.slice(0, 3);
+  const sensorCount = sensorConfig.length;
+  const statusCount = sensorConfig.filter((sensor) => {
+    const backendSensor = findBackendSensor(backendMonitoring?.sensors, sensor.name);
+    const status = String(
+      backendSensor?.status || getStatus(readings[sensor.name], sensor.warning, sensor.critical)
+    ).toUpperCase();
+    return status === "NORMAL";
+  }).length;
+
+  // These are the same illustrative experiments and sample comparison values
+  // already used by the detailed pages. They are not trained-model results.
+  const lossExperiments = [
+    { name: "Experiment A", data: 0.2, physics: 0.8, boundary: 0.1 },
+    { name: "Experiment B", data: 0.15, physics: 0.3, boundary: 0.08 },
+    { name: "Experiment C", data: 0.25, physics: 0.2, boundary: 0.05 },
+  ];
+  const comparison = { pinnMae: 1.0, nnMae: 9.0, pinnR2: 0.9988, nnR2: 0.8938 };
+  const lossMax = Math.max(...lossExperiments.flatMap((x) => [x.data, x.physics, x.boundary]));
+
+  return (
+    <div className="overview-command">
+      <section className="overview-heading">
+        <div>
+          <p className="eyebrow">AEROSPACE INTELLIGENCE PLATFORM</p>
+          <h1>Digital Twin Dashboard</h1>
+          <p>Monitor turbine simulation, model performance and sensor health in one place.</p>
+        </div>
+        <div className="overview-heading-status">
+          <span className="demo-badge">DEMO MODE</span>
+          <span className={`backend-chip ${backendStatus}`}>
+            <span className="status-dot" />
+            {backendStatus === "online" ? "Backend connected" : backendStatus === "checking" ? "Checking backend" : "Backend offline"}
+          </span>
+        </div>
+      </section>
+
+      {backendStatus === "offline" && (
+        <div className="overview-connection-warning">
+          Backend unavailable: {backendError || "Check that FastAPI is running on port 8000."}
+        </div>
+      )}
+
+      <section className="overview-kpis">
+        <button className="overview-kpi" onClick={() => onNavigate("Model Comparison")}>
+          <span>Model status</span>
+          <strong className="kpi-green">Demo ready</strong>
+          <small>PINN integration pending</small>
+        </button>
+        <button className="overview-kpi" onClick={() => onNavigate("Sensor Monitoring")}>
+          <span>Sensor channels</span>
+          <strong>{String(sensorCount).padStart(2, "0")}</strong>
+          <small>{statusCount} of {sensorCount} currently normal</small>
+        </button>
+        <button className={`overview-kpi ${activeAlarms.length ? "kpi-alert" : ""}`} onClick={() => onNavigate("Alarms")}>
+          <span>Active alarms</span>
+          <strong>{activeAlarms.length}</strong>
+          <small>{activeAlarms.length ? "Click to review alerts" : "No current threshold violations"}</small>
+        </button>
+        <button className="overview-kpi" onClick={() => onNavigate("Loss Analysis")}>
+          <span>Experiments</span>
+          <strong>03</strong>
+          <small>Illustrative loss comparisons</small>
+        </button>
+      </section>
+
+      <section className="overview-main-grid">
+        <div className="overview-panel overview-blade-panel">
+          <Blade3D compact={false} />
+        </div>
+
+        <div className="overview-side-stack">
+          <section className="overview-panel overview-live-panel">
+            <div className="overview-panel-title">
+              <h2>Live stats</h2>
+              <span className="mini-live-dot">● SIMULATED</span>
+            </div>
+            <div className="live-stat-grid">
+              <div><span>Temperature</span><strong className="stat-hot">{readings.Temperature.toFixed(1)} °C</strong></div>
+              <div><span>Pressure</span><strong>{readings.Pressure.toFixed(1)} bar</strong></div>
+              <div><span>Vibration</span><strong>{readings.Vibration.toFixed(1)} mm/s</strong></div>
+              <div><span>Sensor health</span><strong>{statusCount}/{sensorCount} normal</strong></div>
+            </div>
+            <p className="overview-updated">Last update: {lastUpdated || "Waiting for first reading"}</p>
+            <button className="text-link-button" onClick={() => onNavigate("Sensor Monitoring")}>Open sensor monitoring →</button>
+          </section>
+
+          <section className="overview-panel overview-recent-panel">
+            <div className="overview-panel-title">
+              <h2>Recent alarms</h2>
+              <button className="text-link-button" onClick={() => onNavigate("Alarms")}>View all →</button>
+            </div>
+            {recentEvents.length ? (
+              <div className="overview-event-list">
+                {recentEvents.map((event) => (
+                  <div className="overview-event" key={event.id}>
+                    <span className={`event-tag ${String(event.status).toLowerCase()}`}>{event.status}</span>
+                    <div><strong>{event.sensor}</strong><small>{event.value} {event.unit} · {event.time}</small></div>
+                  </div>
+                ))}
+              </div>
+            ) : activeAlarms.length ? (
+              <div className="overview-event-list">
+                {activeAlarms.slice(0, 3).map((alarm, index) => (
+                  <div className="overview-event" key={`${alarm.sensor}-${index}`}>
+                    <span className={`event-tag ${String(alarm.level || alarm.status || "warning").toLowerCase()}`}>
+                      {String(alarm.level || alarm.status || "WARNING")}
+                    </span>
+                    <div><strong>{alarm.sensor || "Sensor alert"}</strong><small>{alarm.message || "Threshold condition detected"}</small></div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="overview-no-events"><CheckCircle size={22} /><span>No recent alarm events</span><small>New threshold events will appear here.</small></div>
+            )}
+          </section>
+        </div>
+      </section>
+
+      <section className="overview-bottom-grid">
+        <button className="overview-panel overview-preview-card" onClick={() => onNavigate("Loss Analysis")}>
+          <div className="overview-panel-title">
+            <h2>Loss components</h2>
+            <span className="preview-link">Open analysis ↗</span>
+          </div>
+          <p className="overview-card-subtitle">Data, physics and boundary loss across three demo experiments</p>
+          <div className="loss-bars">
+            {lossExperiments.map((experiment) => (
+              <div className="loss-bar-group" key={experiment.name}>
+                <span>{experiment.name.replace("Experiment ", "")}</span>
+                <div className="loss-bar-track"><i className="loss-data" style={{ width: `${experiment.data / lossMax * 100}%` }} /></div>
+                <div className="loss-bar-track"><i className="loss-physics" style={{ width: `${experiment.physics / lossMax * 100}%` }} /></div>
+                <div className="loss-bar-track"><i className="loss-boundary" style={{ width: `${experiment.boundary / lossMax * 100}%` }} /></div>
+              </div>
+            ))}
+          </div>
+          <div className="overview-legend">
+            <span><i className="legend-data" />Data</span>
+            <span><i className="legend-physics" />Physics</span>
+            <span><i className="legend-boundary" />Boundary</span>
+          </div>
+          <small className="overview-disclaimer">Illustrative experiment inputs · Not live training history</small>
+        </button>
+
+        <button className="overview-panel overview-preview-card" onClick={() => onNavigate("Model Comparison")}>
+          <div className="overview-panel-title">
+            <h2>PINN vs Plain NN</h2>
+            <span className="preview-link">Open comparison ↗</span>
+          </div>
+          <p className="overview-card-subtitle">Current sample evaluation metrics</p>
+          <div className="comparison-preview">
+            <div className="comparison-preview-metric">
+              <span>MAE · lower is better</span>
+              <div className="comparison-track"><i style={{ width: `${comparison.pinnMae / 10 * 100}%` }} /></div>
+              <small>PINN {comparison.pinnMae.toFixed(2)} · Plain NN {comparison.nnMae.toFixed(2)}</small>
+            </div>
+            <div className="comparison-preview-metric">
+              <span>R² · closer to 1 is better</span>
+              <div className="comparison-track comparison-track-r2"><i style={{ width: `${comparison.pinnR2 * 100}%` }} /></div>
+              <small>PINN {comparison.pinnR2.toFixed(4)} · Plain NN {comparison.nnR2.toFixed(4)}</small>
+            </div>
+          </div>
+          <div className="overview-comparison-foot">
+            <span className="comparison-model-dot pinn-dot" /> PINN
+            <span className="comparison-model-dot nn-dot" /> Plain NN
+          </div>
+          <small className="overview-disclaimer">Illustrative sample arrays · Validate with trained models and test data</small>
+        </button>
+      </section>
+
+      <section className="overview-footer-strip">
+        <div><span className="resource-icon">◇</span><span><strong>Blade mesh</strong><small>Interactive mesh loaded by 3D viewer</small></span></div>
+        <div><span className="resource-icon">⌁</span><span><strong>Collocation points</strong><small>5,000 generated points · geometry workflow</small></span></div>
+        <div><span className="resource-icon">◷</span><span><strong>Monitoring interval</strong><small>Simulated readings update every 2 seconds</small></span></div>
+      </section>
+    </div>
+  );
+}
+
+// ======================================================
+// 10. MAIN APPLICATION
 // ======================================================
 
 function App() {
@@ -1513,31 +1730,7 @@ function App() {
       {/* MAIN AREA */}
 
       <main className="main-area">
-        <header className="topbar">
-          <button
-            className="menu-button"
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            aria-label="Toggle sidebar"
-          >
-            {sidebarOpen ? (
-              <X size={20} />
-            ) : (
-              <Menu size={20} />
-            )}
-          </button>
-
-          <div className="breadcrumb">
-            <span>AeroTwin</span>
-            <span>/</span>
-            <strong>{activePage}</strong>
-          </div>
-
-          <div className="system-status" title={backendError}>
-            <span className="status-dot"></span>
-            Backend {backendStatus === "checking" ? "Checking..." : backendStatus === "online" ? "Connected" : "Offline"}
-          </div>
-        </header>
-
+        
         <div className="page-content">
 
           {/* LOSS ANALYSIS */}
@@ -1572,88 +1765,17 @@ function App() {
           /* OVERVIEW */
 
           ) : (
-            <>
-              <section className="page-heading">
-                <div>
-                  <p className="eyebrow">
-                    AEROSPACE INTELLIGENCE PLATFORM
-                  </p>
-
-                  <h1>Digital Twin Dashboard</h1>
-
-                  <p>
-                    Monitor model performance, sensor health and
-                    simulation experiments in one place.
-                  </p>
-                </div>
-
-                <div className="demo-badge">
-                  DEMO MODE
-                </div>
-              </section>
-
-              <section className="metric-grid">
-                <div className="metric-card">
-                  <span>Model Status</span>
-                  <h2>Ready</h2>
-                  <small>PINN / Neural Network</small>
-                </div>
-
-                <div className="metric-card">
-                  <span>Sensor Channels</span>
-                  <h2>03</h2>
-                  <small>
-                    Temperature, pressure, vibration
-                  </small>
-                </div>
-
-                <div className="metric-card">
-                  <span>Active Alarms</span>
-                  <h2>
-                    {
-                      sensorConfig.filter((sensor) => {
-                        return (
-                          getStatus(
-                            readings[sensor.name],
-                            sensor.warning,
-                            sensor.critical
-                          ) !== "NORMAL"
-                        );
-                      }).length
-                    }
-                  </h2>
-                  <small>Current threshold violations</small>
-                </div>
-
-                <div className="metric-card">
-                  <span>Experiments</span>
-                  <h2>03</h2>
-                  <small>Illustrative loss experiments</small>
-                </div>
-              </section>
-
-              <section className="welcome-panel">
-                <div style={{ width: "100%" }}><Blade3D /></div>
-              </section>
-
-              <section className="welcome-panel">
-                <div>
-                  <p className="eyebrow">
-                    DIGITAL TWIN WORKSPACE
-                  </p>
-
-                  <h2>Welcome to AeroTwin</h2>
-
-                  <p>
-                    Select a module from the sidebar to explore
-                    model comparison, sensor monitoring, alarms
-                    and loss analysis.
-                  </p>
-                </div>
-
-                <div className="welcome-symbol">✦</div>
-              </section>
-            </>
+            <OverviewPage
+              readings={readings}
+              history={history}
+              lastUpdated={lastUpdated}
+              backendStatus={backendStatus}
+              backendError={backendError}
+              backendMonitoring={backendMonitoring}
+              backendAlarms={backendAlarms}
+              alarmHistory={alarmHistory}
+              onNavigate={setActivePage}
+            />
           )}
 
           <footer>
