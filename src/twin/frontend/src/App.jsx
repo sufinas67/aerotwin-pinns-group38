@@ -187,124 +187,234 @@ function SensorChart({ values, color, min, max }) {
 // 5. SENSOR MONITORING PAGE
 // ======================================================
 
-function MonitoringPage({ readings, history, lastUpdated, backendMonitoring }) {
-  return (
-    <>
-      <section className="page-heading">
-        <div>
-          <p className="eyebrow">
-            REAL-TIME SENSOR INTELLIGENCE
-          </p>
-          <h1>Sensor Monitoring</h1>
-          <p>
-            Monitor temperature, pressure and vibration sensor readings.
-          </p>
-        </div>
+function MonitoringPage({ readings, history, lastUpdated, backendMonitoring, backendStatus, onRefresh }) {
+  const [selectedSensor, setSelectedSensor] = useState("Temperature");
+  const [windowSize, setWindowSize] = useState("Last 40 s");
 
-        <div className="demo-badge">
-          <span className="status-dot"></span>
-          SIMULATION ACTIVE
+  const selectedConfig =
+    sensorConfig.find((sensor) => sensor.name === selectedSensor) || sensorConfig[0];
+  const selectedValues = history[selectedSensor] || [];
+  const sampleCount = windowSize === "Last 10 s" ? 5 : windowSize === "Last 20 s" ? 10 : 20;
+  const chartValues = selectedValues.slice(-sampleCount);
+  const chartWidth = 760;
+  const chartHeight = 190;
+  const padX = 12;
+  const padY = 12;
+  const range = Math.max(selectedConfig.max - selectedConfig.min, 1);
+  const pointFor = (value, index) => {
+    const x = padX + (index / Math.max(chartValues.length - 1, 1)) * (chartWidth - padX * 2);
+    const y = chartHeight - padY - ((value - selectedConfig.min) / range) * (chartHeight - padY * 2);
+    return `${x},${Math.max(padY, Math.min(chartHeight - padY, y))}`;
+  };
+  const linePoints = chartValues.map(pointFor).join(" ");
+  const areaPoints = `${padX},${chartHeight - padY} ${linePoints} ${chartWidth - padX},${chartHeight - padY}`;
+  const yFor = (value) =>
+    chartHeight - padY - ((value - selectedConfig.min) / range) * (chartHeight - padY * 2);
+
+  const statusFor = (sensor) => {
+    const backendSensor = findBackendSensor(backendMonitoring?.sensors, sensor.name);
+    return String(
+      backendSensor?.status || getStatus(readings[sensor.name], sensor.warning, sensor.critical)
+    ).toUpperCase();
+  };
+
+  const counts = ["NORMAL", "WARNING", "CRITICAL"].reduce((result, status) => {
+    result[status] = sensorConfig.filter((sensor) => statusFor(sensor) === status).length;
+    return result;
+  }, { NORMAL: 0, WARNING: 0, CRITICAL: 0 });
+
+  const recentRows = Array.from({ length: Math.min(5, ...sensorConfig.map((sensor) => history[sensor.name]?.length || 0)) }, (_, rowIndex) => {
+    const offset = 5 - rowIndex;
+    const index = Math.max(0, (history.Temperature?.length || 0) - offset);
+    const row = {
+      Temperature: history.Temperature?.[index] ?? readings.Temperature,
+      Pressure: history.Pressure?.[index] ?? readings.Pressure,
+      Vibration: history.Vibration?.[index] ?? readings.Vibration,
+    };
+    const rowStatus = sensorConfig.reduce((worst, sensor) => {
+      const current = getStatus(row[sensor.name], sensor.warning, sensor.critical);
+      const rank = { NORMAL: 0, WARNING: 1, CRITICAL: 2 };
+      return rank[current] > rank[worst] ? current : worst;
+    }, "NORMAL");
+    return { ...row, status: rowStatus, label: rowIndex === 4 ? "Latest" : `${(4 - rowIndex) * 2}s ago` };
+  });
+
+  const refreshReadout = () => {
+    onRefresh?.();
+  };
+
+  return (
+    <div className="sensor-page">
+      <section className="sensor-page-heading">
+        <div>
+          <p className="sensor-eyebrow">REAL-TIME SENSOR INTELLIGENCE</p>
+          <h1>Sensor Monitoring</h1>
+          <p>Monitor temperature, pressure and vibration sensor readings in real time.</p>
+        </div>
+        <div className="sensor-heading-status">
+          <span className="sensor-demo-chip">Demo mode</span>
+          <span className={`sensor-backend-state ${backendStatus === "online" ? "online" : "offline"}`}><i />{backendStatus === "online" ? "Backend connected" : backendStatus === "checking" ? "Connecting to backend" : "Backend offline"}</span>
         </div>
       </section>
 
-      <div className="monitor-info">
-        <div>
-          <span className="status-dot"></span>
-          Simulated sensor stream running
-        </div>
-        <span>Last update: {lastUpdated}</span>
+      <div className="sensor-stream-bar">
+        <span><i />Simulated sensor stream running</span>
+        <span className="sensor-update-time"><Clock size={15} />Last update: {lastUpdated}</span>
+        <button type="button" onClick={refreshReadout} aria-label="Refresh sensor display" title="Refresh sensor display">
+          <Activity size={18} />
+        </button>
       </div>
 
-      <section className="sensor-grid">
+      <section className="sensor-live-cards">
         {sensorConfig.map((sensor) => {
           const value = readings[sensor.name];
-
-          const backendSensor = findBackendSensor(
-            backendMonitoring?.sensors,
-            sensor.name
-          );
-          const status = String(
-            backendSensor?.status ||
-            getStatus(value, sensor.warning, sensor.critical)
-          ).toUpperCase();
-
+          const status = statusFor(sensor);
           const Icon = sensor.icon;
-
+          const values = history[sensor.name] || [];
           return (
-            <article className="sensor-card" key={sensor.name}>
-              <div className="sensor-card-heading">
-                <div
-                  className="sensor-icon"
-                  style={{ color: sensor.color }}
-                >
-                  <Icon size={22} />
+            <button
+              type="button"
+              className={`sensor-live-card ${sensor.name.toLowerCase()} ${selectedSensor === sensor.name ? "selected" : ""}`}
+              key={sensor.name}
+              onClick={() => setSelectedSensor(sensor.name)}
+            >
+              <div className="sensor-live-icon"><Icon size={25} /></div>
+              <div className="sensor-live-main">
+                <div className="sensor-live-title">{sensor.name}</div>
+                <div className={`sensor-live-value ${status.toLowerCase()}`}>
+                  {Number(value).toFixed(1)} <small>{sensor.unit}</small>
                 </div>
-
-                <span
-                  className={`status-pill ${status.toLowerCase()}`}
-                >
-                  {status}
-                </span>
+                <div className="sensor-live-thresholds">
+                  Thresholds: {sensor.warning} {sensor.unit} / {sensor.critical} {sensor.unit}
+                </div>
               </div>
-
-              <p className="sensor-name">{sensor.name}</p>
-
-              <div className="sensor-reading">
-                {value.toFixed(1)}
-                <span>{sensor.unit}</span>
+              <span className={`status-pill ${status.toLowerCase()}`}>{status}</span>
+              <div className="sensor-mini-trend">
+                <SensorChart values={values.slice(-18)} color={sensor.color} min={sensor.min} max={sensor.max} />
               </div>
-
-              <div className="sensor-limits">
-                Warning: {sensor.warning} {sensor.unit}
-                <br />
-                Critical: {sensor.critical} {sensor.unit}
-              </div>
-
-              <div className="sensor-chart-container">
-                <SensorChart
-                  values={history[sensor.name]}
-                  color={sensor.color}
-                  min={sensor.min}
-                  max={sensor.max}
-                />
-              </div>
-
-              <p className="chart-caption">
-                Recent sensor readings
-              </p>
-            </article>
+            </button>
           );
         })}
       </section>
 
-      <section className="monitor-summary">
-        <h2>Sensor Health Summary</h2>
-
-        <div className="summary-grid">
-          {["NORMAL", "WARNING", "CRITICAL"].map((status) => {
-            const count = sensorConfig.filter((sensor) => {
-              return (
-                getStatus(
-                  readings[sensor.name],
-                  sensor.warning,
-                  sensor.critical
-                ) === status
-              );
-            }).length;
-
-            return (
-              <div className="summary-item" key={status}>
-                <span
-                  className={`summary-dot ${status.toLowerCase()}`}
-                />
-                <span>{status}</span>
-                <strong>{count}</strong>
+      <div className="sensor-dashboard-grid">
+        <div className="sensor-main-column">
+          <section className="sensor-panel sensor-trend-panel">
+            <div className="sensor-panel-heading">
+              <div className="sensor-panel-title">
+                <span className="sensor-panel-icon"><ChartLine size={22} /></span>
+                <div><h2>Sensor Trends</h2><p>Real-time variation of sensor readings.</p></div>
               </div>
-            );
-          })}
+              <div className="sensor-chart-controls">
+                <div className="sensor-tabs">
+                  {sensorConfig.map((sensor) => (
+                    <button
+                      type="button"
+                      key={sensor.name}
+                      className={selectedSensor === sensor.name ? "active" : ""}
+                      onClick={() => setSelectedSensor(sensor.name)}
+                    >{sensor.name}</button>
+                  ))}
+                </div>
+                <select value={windowSize} onChange={(event) => setWindowSize(event.target.value)} aria-label="Chart time range">
+                  <option>Last 40 s</option>
+                  <option>Last 20 s</option>
+                  <option>Last 10 s</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="sensor-chart-plot">
+              <div className="sensor-chart-axis-title">{selectedConfig.name} ({selectedConfig.unit})</div>
+              <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} role="img" aria-label={`${selectedConfig.name} sensor trend chart`}>
+                {[0, 1, 2, 3].map((line) => {
+                  const y = 12 + line * 55;
+                  return <line key={line} x1="12" y1={y} x2={chartWidth - 12} y2={y} className="sensor-gridline" />;
+                })}
+                <line x1="12" x2={chartWidth - 12} y1={yFor(selectedConfig.warning)} y2={yFor(selectedConfig.warning)} className="sensor-warning-line" />
+                <line x1="12" x2={chartWidth - 12} y1={yFor(selectedConfig.critical)} y2={yFor(selectedConfig.critical)} className="sensor-critical-line" />
+                <polygon points={areaPoints} fill={selectedConfig.color} opacity="0.15" />
+                <polyline points={linePoints} fill="none" stroke={selectedConfig.color} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+                {chartValues.length > 0 && <circle cx={Number(linePoints.split(" ").at(-1).split(",")[0])} cy={Number(linePoints.split(" ").at(-1).split(",")[1])} r="5" fill={selectedConfig.color} stroke="#071326" strokeWidth="3" />}
+              </svg>
+              <div className="sensor-chart-xlabels"><span>0 s</span><span>10 s</span><span>20 s</span><span>30 s</span><span>40 s</span></div>
+            </div>
+            <div className="sensor-chart-legend">
+              <span><i style={{ background: selectedConfig.color }} />{selectedConfig.name}</span>
+              <span><i className="warning-key" />Warning ({selectedConfig.warning} {selectedConfig.unit})</span>
+              <span><i className="critical-key" />Critical ({selectedConfig.critical} {selectedConfig.unit})</span>
+            </div>
+          </section>
+
+          <section className="sensor-panel sensor-readings-panel">
+            <div className="sensor-panel-heading">
+              <div className="sensor-panel-title">
+                <span className="sensor-panel-icon"><LayoutDashboard size={21} /></span>
+                <div><h2>Recent Sensor Readings</h2><p>Latest 5 readings from the sensor stream.</p></div>
+              </div>
+              <span className="sensor-view-label">LIVE STREAM <i /></span>
+            </div>
+            <div className="sensor-table-wrap">
+              <table className="sensor-readings-table">
+                <thead><tr><th>Time</th><th>Temperature (°C)</th><th>Pressure (bar)</th><th>Vibration (mm/s)</th><th>Status</th></tr></thead>
+                <tbody>
+                  {recentRows.map((row, index) => (
+                    <tr key={`${row.label}-${index}`}>
+                      <td>{row.label}</td>
+                      <td className={getStatus(row.Temperature, 800, 900).toLowerCase()}>{row.Temperature.toFixed(1)}</td>
+                      <td className={getStatus(row.Pressure, 15, 20).toLowerCase()}>{row.Pressure.toFixed(1)}</td>
+                      <td className={getStatus(row.Vibration, 5, 8).toLowerCase()}>{row.Vibration.toFixed(1)}</td>
+                      <td><span className={`status-pill ${row.status.toLowerCase()}`}>{row.status}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>
-      </section>
-    </>
+
+        <aside className="sensor-side-column">
+          <section className="sensor-panel sensor-health-panel">
+            <div className="sensor-panel-title">
+              <span className="sensor-panel-icon"><Activity size={21} /></span>
+              <div><h2>Sensor Health Summary</h2><p>Current status across all channels.</p></div>
+            </div>
+            <div className="sensor-health-content">
+              <div className="sensor-donut" style={{ "--normal": counts.NORMAL, "--warning": counts.WARNING, "--critical": counts.CRITICAL }}>
+                <div><strong>{counts.NORMAL}/3</strong><span>Normal</span></div>
+              </div>
+              <div className="sensor-health-legend">
+                <div><i className="normal" /><span>Normal</span><strong>{counts.NORMAL}</strong></div>
+                <div><i className="warning" /><span>Warning</span><strong>{counts.WARNING}</strong></div>
+                <div><i className="critical" /><span>Critical</span><strong>{counts.CRITICAL}</strong></div>
+              </div>
+            </div>
+          </section>
+
+          <section className="sensor-panel sensor-threshold-panel">
+            <div className="sensor-panel-title">
+              <span className="sensor-panel-icon"><Settings size={21} /></span>
+              <div><h2>Threshold Configuration</h2><p>Configured alert limits</p></div>
+            </div>
+            <div className="sensor-threshold-table-wrap">
+              <table className="sensor-threshold-table">
+                <thead><tr><th>Sensor</th><th>Warning Limit</th><th>Critical Limit</th></tr></thead>
+                <tbody>
+                  {sensorConfig.map((sensor) => {
+                    const Icon = sensor.icon;
+                    return <tr key={sensor.name}>
+                      <td><Icon size={18} style={{ color: sensor.color }} />{sensor.name}</td>
+                      <td><span className="threshold-warning">{sensor.warning} {sensor.unit}</span></td>
+                      <td><span className="threshold-critical">{sensor.critical} {sensor.unit}</span></td>
+                    </tr>;
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
   );
 }
 
@@ -312,23 +422,24 @@ function MonitoringPage({ readings, history, lastUpdated, backendMonitoring }) {
 // 6. ALARM PAGE
 // ======================================================
 
-function AlarmPage({ readings, alarmHistory, backendAlarms }) {
+function AlarmPage({ readings, alarmHistory, backendAlarms, backendStatus, lastUpdated, onRefresh }) {
+  const [acknowledged, setAcknowledged] = useState([]);
+  const [clearedResolved, setClearedResolved] = useState(false);
+
   const activeAlarms = Array.isArray(backendAlarms?.alarms)
     ? backendAlarms.alarms.map((alarm) => {
-        const sensorConfigItem = sensorConfig.find(
+        const config = sensorConfig.find(
           (item) => item.name.toLowerCase() === String(alarm.sensor).toLowerCase()
         );
         const status = String(alarm.level || alarm.status || "WARNING").toUpperCase();
         return {
-          sensor: sensorConfigItem?.name || alarm.sensor,
+          id: `${config?.name || alarm.sensor}-${status}`,
+          sensor: config?.name || alarm.sensor,
           value: Number(alarm.value),
-          unit: alarm.unit || sensorConfigItem?.unit || "",
+          unit: alarm.unit || config?.unit || "",
           status,
-          threshold:
-            status === "CRITICAL"
-              ? sensorConfigItem?.critical
-              : sensorConfigItem?.warning,
-          message: alarm.message,
+          threshold: status === "CRITICAL" ? config?.critical : config?.warning,
+          time: lastUpdated || new Date().toLocaleTimeString(),
         };
       })
     : sensorConfig
@@ -336,189 +447,158 @@ function AlarmPage({ readings, alarmHistory, backendAlarms }) {
           const value = readings[sensor.name];
           const status = getStatus(value, sensor.warning, sensor.critical);
           return {
+            id: `${sensor.name}-${status}`,
             sensor: sensor.name,
             value,
             unit: sensor.unit,
             status,
             threshold: status === "CRITICAL" ? sensor.critical : sensor.warning,
+            time: lastUpdated || new Date().toLocaleTimeString(),
           };
         })
         .filter((alarm) => alarm.status !== "NORMAL");
 
-  const criticalCount = activeAlarms.filter(
-    (alarm) => alarm.status === "CRITICAL"
-  ).length;
+  const criticalCount = activeAlarms.filter((alarm) => alarm.status === "CRITICAL").length;
+  const warningCount = activeAlarms.filter((alarm) => alarm.status === "WARNING").length;
+  const acknowledgedCount = activeAlarms.filter((alarm) => acknowledged.includes(alarm.id)).length;
+  const activeCount = activeAlarms.length - acknowledgedCount;
+  const normalCount = Math.max(0, sensorConfig.length - activeAlarms.length);
 
-  const warningCount = activeAlarms.filter(
-    (alarm) => alarm.status === "WARNING"
-  ).length;
+  const recentEvents = (alarmHistory || [])
+    .filter((event) => !clearedResolved || event.status !== "NORMAL")
+    .slice(0, 8);
 
-  const normalCount =
-    sensorConfig.length - activeAlarms.length;
+  const timelineEvents = (alarmHistory || []).slice(0, 18).reverse();
+  const timelineBars = timelineEvents.map((event, index) => ({
+    ...event,
+    x: 34 + (index / Math.max(timelineEvents.length - 1, 1)) * 670,
+    height: event.status === "CRITICAL" ? 42 : event.status === "WARNING" ? 25 : 12,
+  }));
+
+  const acknowledgeOne = (id) => {
+    setAcknowledged((current) => current.includes(id) ? current : [...current, id]);
+  };
+
+  const acknowledgeAll = () => {
+    setAcknowledged((current) => [...new Set([...current, ...activeAlarms.map((alarm) => alarm.id)])]);
+  };
+
+  const clearResolved = () => setClearedResolved(true);
+
+  const exportAlarmLog = () => {
+    const rows = [
+      ["Time", "Sensor", "Value", "Unit", "Status"],
+      ...(alarmHistory || []).map((event) => [event.time, event.sensor, event.value, event.unit, event.status]),
+    ];
+    const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "aerotwin-alarm-log.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
 
   return (
-    <>
-      <section className="page-heading">
+    <div className="alarm-v2">
+      <section className="alarm-v2-heading">
         <div>
-          <p className="eyebrow">
-            SYSTEM SAFETY & ALERT MANAGEMENT
-          </p>
-          <h1>Alarm Center</h1>
-          <p>
-            Monitor sensor threshold violations and alarm history.
-          </p>
+          <p className="alarm-v2-eyebrow">REAL-TIME ALERT MANAGEMENT</p>
+          <h1>Alarms</h1>
+          <p>Monitor, track and manage sensor alerts and threshold violations in real time.</p>
         </div>
-
-        <div className="demo-badge">
-          <span className="status-dot"></span>
-          DEMO MODE
-        </div>
-      </section>
-
-      <section className="alarm-stats">
-        <div className="alarm-stat">
-          <div className="alarm-stat-icon critical-icon">
-            <ShieldAlert size={21} />
-          </div>
-          <div>
-            <span>Critical Alerts</span>
-            <h2>{criticalCount}</h2>
-          </div>
-        </div>
-
-        <div className="alarm-stat">
-          <div className="alarm-stat-icon warning-icon">
-            <AlertTriangle size={21} />
-          </div>
-          <div>
-            <span>Warnings</span>
-            <h2>{warningCount}</h2>
-          </div>
-        </div>
-
-        <div className="alarm-stat">
-          <div className="alarm-stat-icon normal-icon">
-            <CheckCircle size={21} />
-          </div>
-          <div>
-            <span>Normal Sensors</span>
-            <h2>{normalCount}</h2>
-          </div>
-        </div>
-      </section>
-
-      <section className="alarm-section">
-        <div className="section-heading">
-          <div>
-            <h2>Active Alarms</h2>
-            <p>Current sensor threshold violations</p>
-          </div>
-
-          <span className="alarm-count">
-            {activeAlarms.length} Active
+        <div className="alarm-v2-status">
+          <span className="alarm-v2-demo">Demo mode</span>
+          <span className={`alarm-v2-connected ${backendStatus === "online" ? "is-online" : "is-offline"}`}>
+            <i />{backendStatus === "online" ? "Backend connected" : backendStatus === "checking" ? "Connecting..." : "Backend offline"}
           </span>
         </div>
-
-        {activeAlarms.length === 0 ? (
-          <div className="empty-alarms">
-            <CheckCircle size={35} />
-            <h3>All Sensors Normal</h3>
-            <p>No active threshold violations detected.</p>
-          </div>
-        ) : (
-          <div className="alarm-list">
-            {activeAlarms.map((alarm) => (
-              <div className="alarm-row" key={alarm.sensor}>
-                <div
-                  className={`alarm-symbol ${alarm.status.toLowerCase()}`}
-                >
-                  <AlertTriangle size={20} />
-                </div>
-
-                <div className="alarm-details">
-                  <strong>
-                    {alarm.sensor} Threshold Exceeded
-                  </strong>
-
-                  <span>
-                    Current reading: {alarm.value.toFixed(1)}{" "}
-                    {alarm.unit}
-                  </span>
-
-                  <span>
-                    {alarm.status === "CRITICAL"
-                      ? "Critical threshold"
-                      : "Warning threshold"}
-                    : {alarm.threshold} {alarm.unit}
-                  </span>
-                </div>
-
-                <span
-                  className={`status-pill ${alarm.status.toLowerCase()}`}
-                >
-                  {alarm.status}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
       </section>
 
-      <section className="alarm-section">
-        <div className="section-heading">
-          <div>
-            <h2>Alarm History</h2>
-            <p>Recorded sensor status changes during this session</p>
+      <div className="alarm-v2-stream">
+        <span><i />Alarm monitoring active</span>
+        <span className="alarm-v2-last"><Clock size={15} />Last update: {lastUpdated || "Waiting for readings"}</span>
+        <button type="button" onClick={onRefresh} aria-label="Refresh alarm display" title="Refresh alarm display"><Activity size={18} /></button>
+      </div>
+
+      <section className="alarm-v2-stat-grid">
+        <article className="alarm-v2-stat total"><span className="alarm-v2-stat-icon"><Bell size={25} /></span><div><h3>Total Alarms</h3><strong>{activeAlarms.length}</strong><p>Current threshold alerts</p></div><Bell className="alarm-v2-watermark" size={70} /></article>
+        <article className="alarm-v2-stat acknowledged"><span className="alarm-v2-stat-icon"><CheckCircle size={25} /></span><div><h3>Acknowledged</h3><strong>{acknowledgedCount}</strong><p>Reviewed alerts</p></div><CheckCircle className="alarm-v2-watermark" size={70} /></article>
+        <article className="alarm-v2-stat warning"><span className="alarm-v2-stat-icon"><AlertTriangle size={25} /></span><div><h3>Warning</h3><strong>{warningCount}</strong><p>Warning threshold exceeded</p></div><AlertTriangle className="alarm-v2-watermark" size={70} /></article>
+        <article className="alarm-v2-stat critical"><span className="alarm-v2-stat-icon"><ShieldAlert size={25} /></span><div><h3>Critical</h3><strong>{criticalCount}</strong><p>Requires immediate attention</p></div><ShieldAlert className="alarm-v2-watermark" size={70} /></article>
+      </section>
+
+      <section className="alarm-v2-middle">
+        <article className="alarm-v2-panel alarm-v2-timeline">
+          <div className="alarm-v2-panel-heading">
+            <div><span className="alarm-v2-panel-icon"><ChartLine size={22} /></span><div><h2>Alarm Timeline</h2><p>Recorded sensor status changes during this session.</p></div></div>
+            <div className="alarm-v2-legend"><span><i className="warning" />Warning</span><span><i className="critical" />Critical</span></div>
           </div>
-
-          <Clock size={19} color="#94a3b8" />
-        </div>
-
-        {alarmHistory.length === 0 ? (
-          <div className="empty-alarms">
-            <Clock size={30} />
-            <h3>No Alarm Events Yet</h3>
-            <p>
-              Events will appear when a sensor crosses a threshold.
-            </p>
+          <div className="alarm-v2-chart">
+            <div className="alarm-v2-ylabels"><span>4</span><span>3</span><span>2</span><span>1</span><span>0</span></div>
+            <svg viewBox="0 0 720 170" role="img" aria-label="Alarm event timeline">
+              {[18, 52, 86, 120, 154].map((y) => <line key={y} x1="20" y1={y} x2="705" y2={y} />)}
+              {timelineBars.map((event, index) => <rect key={event.id || `${event.sensor}-${index}`} x={event.x} y={154 - event.height} width="13" height={event.height} rx="2" className={event.status === "CRITICAL" ? "critical" : event.status === "WARNING" ? "warning" : "normal"} />)}
+            </svg>
           </div>
-        ) : (
-          <div className="history-table-wrapper">
-            <table className="history-table">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Sensor</th>
-                  <th>Reading</th>
-                  <th>Event</th>
-                </tr>
-              </thead>
+          <div className="alarm-v2-xlabels"><span>Earlier</span><span>Session activity</span><span>Latest</span></div>
+        </article>
 
+        <article className="alarm-v2-panel alarm-v2-distribution">
+          <div className="alarm-v2-panel-heading"><div><span className="alarm-v2-panel-icon"><Activity size={22} /></span><div><h2>Alarm Distribution</h2><p>Current sensor status breakdown.</p></div></div></div>
+          <div className="alarm-v2-distribution-content">
+            <div className="alarm-v2-donut" style={{ "--critical-share": activeAlarms.length ? (criticalCount / activeAlarms.length) * 100 : 0, "--warning-share": activeAlarms.length ? (warningCount / activeAlarms.length) * 100 : 0 }}><div><strong>{activeAlarms.length}</strong><span>Total</span></div></div>
+            <div className="alarm-v2-distribution-legend">
+              <div><i className="normal" /><span>Normal</span><strong>{normalCount}</strong></div>
+              <div><i className="warning" /><span>Warning</span><strong>{warningCount}</strong></div>
+              <div><i className="critical" /><span>Critical</span><strong>{criticalCount}</strong></div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section className="alarm-v2-bottom">
+        <article className="alarm-v2-panel alarm-v2-recent">
+          <div className="alarm-v2-panel-heading">
+            <div><span className="alarm-v2-panel-icon"><LayoutDashboard size={21} /></span><div><h2>Recent Alarms</h2><p>Latest sensor events and current threshold violations.</p></div></div>
+            <span className="alarm-v2-live-label">LIVE MONITORING <i /></span>
+          </div>
+          <div className="alarm-v2-table-wrap">
+            <table className="alarm-v2-table">
+              <thead><tr><th>Time</th><th>Sensor</th><th>Value</th><th>Threshold</th><th>Severity</th><th>Status</th><th>Action</th></tr></thead>
               <tbody>
-                {alarmHistory.map((event) => (
-                  <tr key={event.id}>
-                    <td>{event.time}</td>
-                    <td>{event.sensor}</td>
-                    <td>
-                      {event.value} {event.unit}
-                    </td>
-                    <td>
-                      <span
-                        className={`status-pill ${event.status.toLowerCase()}`}
-                      >
-                        {event.status === "NORMAL"
-                          ? "RESOLVED"
-                          : event.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                {activeAlarms.length ? activeAlarms.map((alarm) => {
+                  const isAcknowledged = acknowledged.includes(alarm.id);
+                  const SensorIcon = sensorConfig.find((sensor) => sensor.name === alarm.sensor)?.icon || AlertTriangle;
+                  return <tr key={alarm.id}>
+                    <td>{alarm.time}</td>
+                    <td><span className="alarm-v2-sensor-name"><SensorIcon size={17} />{alarm.sensor}</span></td>
+                    <td className={alarm.status.toLowerCase()}>{Number(alarm.value).toFixed(1)} {alarm.unit}</td>
+                    <td>{">"} {alarm.threshold} {alarm.unit}</td>
+                    <td><span className={`alarm-v2-severity ${alarm.status.toLowerCase()}`}>{alarm.status}</span></td>
+                    <td><span className={`alarm-v2-state ${isAcknowledged ? "acknowledged" : "active"}`}><i />{isAcknowledged ? "Acknowledged" : "Active"}</span></td>
+                    <td><button className="alarm-v2-ack" type="button" disabled={isAcknowledged} onClick={() => acknowledgeOne(alarm.id)}>{isAcknowledged ? "Acknowledged" : "Acknowledge"}</button></td>
+                  </tr>;
+                }) : <tr><td colSpan="7" className="alarm-v2-empty">No active alarms. All sensor readings are within configured limits.</td></tr>}
               </tbody>
             </table>
           </div>
-        )}
+          <div className="alarm-v2-history-heading"><strong>Recent event history</strong><span>{recentEvents.length} events</span></div>
+          {recentEvents.length ? <div className="alarm-v2-event-list">{recentEvents.slice(0, 4).map((event) => <div key={event.id}><span>{event.time}</span><strong>{event.sensor}</strong><span className={`alarm-v2-severity ${event.status === "NORMAL" ? "normal" : event.status.toLowerCase()}`}>{event.status === "NORMAL" ? "RESOLVED" : event.status}</span></div>)}</div> : <p className="alarm-v2-no-events">No recorded alarm events yet.</p>}
+        </article>
+
+        <aside className="alarm-v2-panel alarm-v2-actions">
+          <div className="alarm-v2-panel-heading"><div><span className="alarm-v2-panel-icon"><Settings size={21} /></span><div><h2>Response Actions</h2><p>Quick alarm management actions.</p></div></div></div>
+          <button type="button" className="alarm-v2-action-primary" onClick={acknowledgeAll} disabled={!activeCount}><CheckCircle size={19} />Acknowledge All</button>
+          <button type="button" className="alarm-v2-action-secondary" onClick={clearResolved}><ShieldAlert size={19} />Clear Resolved</button>
+          <button type="button" className="alarm-v2-action-secondary" onClick={exportAlarmLog}><Activity size={19} />Export Alarm Log</button>
+          <div className="alarm-v2-action-note">Acknowledgements are tracked in this dashboard session. Alarm detection continues to run from the existing sensor and FastAPI data.</div>
+        </aside>
       </section>
-    </>
+    </div>
   );
 }
 
@@ -1751,6 +1831,8 @@ function App() {
               history={history}
               lastUpdated={lastUpdated}
               backendMonitoring={backendMonitoring}
+              backendStatus={backendStatus}
+              onRefresh={() => setLastUpdated(new Date().toLocaleTimeString())}
             />
 
           /* ALARMS */
@@ -1760,6 +1842,9 @@ function App() {
               readings={readings}
               alarmHistory={alarmHistory}
               backendAlarms={backendAlarms}
+              backendStatus={backendStatus}
+              lastUpdated={lastUpdated}
+              onRefresh={() => setLastUpdated(new Date().toLocaleTimeString())}
             />
 
           /* OVERVIEW */
