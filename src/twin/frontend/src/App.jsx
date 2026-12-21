@@ -870,471 +870,158 @@ function ComparisonPage() {
 // ======================================================
 
 function LossAnalysisPage() {
-  const [backendExperimentData, setBackendExperimentData] = useState(null);
-  const [backendCustomResults, setBackendCustomResults] = useState(null);
-  const [lossApiError, setLossApiError] = useState("");
-  // Same three demonstration experiments as loss_analysis.py.
+  const [analysis, setAnalysis] = useState(null);
+  const [custom, setCustom] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [weights, setWeights] = useState({ data: 1, physics: 1, boundary: 1 });
   const experiments = [
-    {
-      name: "Experiment A",
-      data_loss: 0.2,
-      physics_loss: 0.8,
-      boundary_loss: 0.1,
-      data_weight: 1.0,
-      physics_weight: 1.0,
-      boundary_weight: 1.0,
-    },
-    {
-      name: "Experiment B",
-      data_loss: 0.15,
-      physics_loss: 0.3,
-      boundary_loss: 0.08,
-      data_weight: 1.0,
-      physics_weight: 2.0,
-      boundary_weight: 1.0,
-    },
-    {
-      name: "Experiment C",
-      data_loss: 0.25,
-      physics_loss: 0.2,
-      boundary_loss: 0.05,
-      data_weight: 1.0,
-      physics_weight: 0.5,
-      boundary_weight: 1.0,
-    },
+    { name: "Experiment A", data_loss: .2, physics_loss: .8, boundary_loss: .1, data_weight: 1, physics_weight: 1, boundary_weight: 1 },
+    { name: "Experiment B", data_loss: .15, physics_loss: .3, boundary_loss: .08, data_weight: 1, physics_weight: 2, boundary_weight: 1 },
+    { name: "Experiment C", data_loss: .25, physics_loss: .2, boundary_loss: .05, data_weight: 1, physics_weight: .5, boundary_weight: 1 },
   ];
-
+  const calculate = (e, w = weights) => calculateTotalLoss(e.data_loss, e.physics_loss, e.boundary_loss, w.data, w.physics, w.boundary);
+  const load = async () => {
+    setBusy(true);
+    try {
+      const [a, c] = await Promise.all([
+        apiPost("/api/loss/analyze", { experiments }),
+        Promise.all(experiments.map(e => apiPost("/api/loss/calculate", {
+          data_loss:e.data_loss, physics_loss:e.physics_loss, boundary_loss:e.boundary_loss,
+          data_weight:weights.data, physics_weight:weights.physics, boundary_weight:weights.boundary
+        })))
+      ]);
+      setAnalysis(a); setCustom(c); setError("");
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
   useEffect(() => {
     let cancelled = false;
-    apiPost("/api/loss/analyze", { experiments })
-      .then((data) => {
-        if (!cancelled) {
-          setBackendExperimentData(data);
-          setLossApiError("");
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) setLossApiError(error.message);
-      });
+    Promise.all([
+      apiPost("/api/loss/analyze", { experiments }),
+      Promise.all(experiments.map(e => apiPost("/api/loss/calculate", {
+        data_loss:e.data_loss, physics_loss:e.physics_loss, boundary_loss:e.boundary_loss,
+        data_weight:1, physics_weight:1, boundary_weight:1
+      })))
+    ]).then(([a,c]) => { if (!cancelled) { setAnalysis(a); setCustom(c); setError(""); } })
+      .catch(e => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
   }, []);
-
-  const [weights, setWeights] = useState({
-    data: 1.0,
-    physics: 1.0,
-    boundary: 1.0,
-  });
-
   useEffect(() => {
     let cancelled = false;
-    Promise.all(
-      experiments.map((experiment) =>
-        apiPost("/api/loss/calculate", {
-          data_loss: experiment.data_loss,
-          physics_loss: experiment.physics_loss,
-          boundary_loss: experiment.boundary_loss,
-          data_weight: weights.data,
-          physics_weight: weights.physics,
-          boundary_weight: weights.boundary,
-        })
-      )
-    )
-      .then((responses) => {
-        if (!cancelled) setBackendCustomResults(responses);
-      })
-      .catch((error) => {
-        if (!cancelled) setLossApiError(error.message);
-      });
+    Promise.all(experiments.map(e => apiPost("/api/loss/calculate", {
+      data_loss:e.data_loss, physics_loss:e.physics_loss, boundary_loss:e.boundary_loss,
+      data_weight:weights.data, physics_weight:weights.physics, boundary_weight:weights.boundary
+    }))).then(c => { if (!cancelled) setCustom(c); })
+      .catch(e => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
   }, [weights]);
 
-  // Original experiment results use their own configured weights.
-  const results = experiments.map((experiment, index) => {
-    const apiExperiment = backendExperimentData?.experiments?.[index];
-    return {
-      ...experiment,
-      total_loss:
-        apiExperiment?.total_loss ??
-        calculateTotalLoss(
-          experiment.data_loss,
-          experiment.physics_loss,
-          experiment.boundary_loss,
-          experiment.data_weight,
-          experiment.physics_weight,
-          experiment.boundary_weight
-        ),
-    };
-  });
-
-  const bestExperiment = results.reduce((best, current) =>
-    current.total_loss < best.total_loss ? current : best
-  );
-
-  // Custom results use the values selected with the sliders.
-  const customResults = experiments.map((experiment, index) => ({
-    ...experiment,
-    total_loss:
-      backendCustomResults?.[index]?.total_loss ??
-      calculateTotalLoss(
-        experiment.data_loss,
-        experiment.physics_loss,
-        experiment.boundary_loss,
-        weights.data,
-        weights.physics,
-        weights.boundary
-      ),
+  const results = experiments.map((e,i) => ({
+    ...e, total_loss: Number(analysis?.experiments?.[i]?.total_loss ?? calculateTotalLoss(
+      e.data_loss,e.physics_loss,e.boundary_loss,e.data_weight,e.physics_weight,e.boundary_weight))
   }));
-
-  const customBest = customResults.reduce((best, current) =>
-    current.total_loss < best.total_loss ? current : best
-  );
-
-  function updateWeight(name, value) {
-    setWeights((previous) => ({
-      ...previous,
-      [name]: Number(value),
-    }));
-  }
+  const best = results.reduce((a,b) => a.total_loss < b.total_loss ? a : b);
+  const customResults = experiments.map((e,i) => ({...e,total_loss:Number(custom?.[i]?.total_loss ?? calculate(e))}));
+  const customBest = customResults.reduce((a,b) => a.total_loss < b.total_loss ? a : b);
+  const parts = [
+    {name:"Data Loss",value:best.data_loss*best.data_weight,color:"#a56bff"},
+    {name:"Physics Loss",value:best.physics_loss*best.physics_weight,color:"#ffad0a"},
+    {name:"Boundary Loss",value:best.boundary_loss*best.boundary_weight,color:"#ff5b83"}
+  ];
+  const total = parts.reduce((s,p)=>s+p.value,0) || 1;
+  const pct = p => p.value/total*100;
+  const gradient = `conic-gradient(${parts.map((p,i)=>`${p.color} ${parts.slice(0,i).reduce((s,x)=>s+pct(x),0)}% ${parts.slice(0,i+1).reduce((s,x)=>s+pct(x),0)}%`).join(",")})`;
+  const curve = [
+    {e:0,t:.0924,d:.0368,p:.0471,b:.0085},{e:200,t:.0451,d:.0172,p:.0219,b:.0060},
+    {e:400,t:.0220,d:.0089,p:.0104,b:.0027},{e:600,t:.0108,d:.0042,p:.0051,b:.0015},
+    {e:800,t:.0051,d:.0021,p:.0024,b:.0006},{e:1000,t:.0024,d:.0009,p:.0012,b:.0008}
+  ];
+  const series = [{k:"t",n:"Total Loss",c:"#08d5f5"},{k:"d",n:"Data Loss",c:"#a56bff"},{k:"p",n:"Physics Loss",c:"#ffad0a"},{k:"b",n:"Boundary Loss",c:"#ff5b83"}];
+  const x = i => 48+i*112, y = v => 164-((Math.log10(Math.max(v,.0001))+4)/3)*130;
+  const exportReport = () => {
+    const rows = [["Experiment","Data Loss","Physics Loss","Boundary Loss","Total Loss"], ...results.map(r=>[r.name,r.data_loss,r.physics_loss,r.boundary_loss,r.total_loss])];
+    const blob = new Blob([rows.map(r=>r.join(",")).join("\n")],{type:"text/csv"});
+    const url = URL.createObjectURL(blob); const a=document.createElement("a");
+    a.href=url; a.download="aerotwin-loss-analysis.csv"; a.click(); URL.revokeObjectURL(url);
+  };
 
   return (
-    <>
-      <section className="page-heading">
-        <div>
-          <p className="eyebrow">
-            PHYSICS-INFORMED MODEL INTELLIGENCE
-          </p>
-          <h1>Loss Weighting Analysis</h1>
-          <p>
-            Explore how data, physics and boundary loss weights
-            affect the total PINN loss.
-          </p>
-        </div>
-
-        <div className="demo-badge">
-          ILLUSTRATIVE DEMO
-        </div>
+    <div className="loss-v3">
+      <style>{`
+        .loss-v3{display:flex;flex-direction:column;gap:14px;width:100%;color:#edf5ff;min-width:0}.loss-v3 *{box-sizing:border-box}
+        .loss-v3-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}.loss-v3-eyebrow{color:#08d5f5;font-size:11px;font-weight:800;letter-spacing:1.2px;margin:0 0 7px}
+        .loss-v3-head h1{font-size:clamp(27px,3vw,40px);margin:0 0 7px;color:#f7faff}.loss-v3-head p:last-child{font-size:13px;color:#a7b9d1;margin:0}
+        .loss-v3-status{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.loss-v3-demo{background:#103247;color:#6deaf0;border-radius:20px;padding:8px 12px;font-size:11px}
+        .loss-v3-connected{color:#16e2b0;font-size:12px;font-weight:700}.loss-v3-connected:before{content:"";display:inline-block;width:8px;height:8px;background:#16e2b0;border-radius:50%;margin-right:7px}
+        .loss-v3-stream{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 13px;background:#0b1b30;border:1px solid #173957;border-radius:10px;font-size:11px;color:#d9e8f8}
+        .loss-v3-stream button{background:#102944;border:1px solid #1d4265;color:#7bdff5;border-radius:8px;padding:7px 9px}.loss-v3-stream small{color:#9db2ca}
+        .loss-v3-error{padding:9px 12px;border:1px solid #74364b;background:#351d2a;color:#ffc0ce;border-radius:9px;font-size:11px}
+        .loss-v3-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.loss-v3-kpi{display:flex;align-items:center;gap:12px;min-width:0;padding:15px;border-radius:13px;background:linear-gradient(135deg,#0c2138,#101a30);border:1px solid #1d5274}
+        .loss-v3-kpi.data{border-color:#7950a9}.loss-v3-kpi.physics{border-color:#9b6b16}.loss-v3-kpi.boundary{border-color:#8e4774}
+        .loss-v3-kpi i{width:42px;height:42px;display:grid;place-items:center;border-radius:11px;background:#073c5a;color:#08d5f5;flex-shrink:0}.loss-v3-kpi.data i{background:#332252;color:#b98aff}.loss-v3-kpi.physics i{background:#493516;color:#ffb629}.loss-v3-kpi.boundary i{background:#48223b;color:#ff79a2}
+        .loss-v3-kpi span{display:block;color:#b5c5d9;font-size:11px;margin-bottom:5px}.loss-v3-kpi strong{font-size:clamp(18px,2vw,27px);font-variant-numeric:tabular-nums}.loss-v3-kpi.total strong{color:#08d5f5}.loss-v3-kpi.data strong{color:#b98aff}.loss-v3-kpi.physics strong{color:#ffb629}.loss-v3-kpi.boundary strong{color:#ff79a2}.loss-v3-kpi small{display:block;color:#8198b5;font-size:9px;margin-top:5px}
+        .loss-v3-grid,.loss-v3-bottom{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.95fr);gap:13px}.loss-v3-panel{min-width:0;background:linear-gradient(145deg,#0d1d33,#0b172a);border:1px solid #1b4568;border-radius:14px;padding:16px}
+        .loss-v3-panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:13px}.loss-v3-panel-title{display:flex;align-items:center;gap:10px}.loss-v3-panel-icon{width:37px;height:37px;display:grid;place-items:center;border-radius:10px;background:#07385a;color:#12d5f4}
+        .loss-v3-panel h2{font-size:15px;margin:0 0 4px}.loss-v3-panel-head p{font-size:10px;color:#9db2ca;margin:0}.loss-v3-tag{border:1px solid #244a6c;border-radius:8px;padding:7px 9px;color:#d5e4f5;font-size:10px}
+        .loss-v3-chart{width:100%;height:auto;display:block}.loss-v3-chart text{font-family:Inter,Arial,sans-serif}.loss-v3-legend{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:7px}.loss-v3-legend span{font-size:10px;color:#c8d7e9;display:flex;align-items:center;gap:5px}.loss-v3-legend i{width:8px;height:8px;border-radius:50%}
+        .loss-v3-donut-layout{display:flex;align-items:center;justify-content:space-around;gap:12px;min-height:205px}.loss-v3-donut{width:164px;height:164px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;position:relative}.loss-v3-donut:after{content:"";position:absolute;inset:27px;border-radius:50%;background:#0c1a2d;border:1px solid #1b3855}
+        .loss-v3-donut-center{position:relative;z-index:1;text-align:center}.loss-v3-donut-center strong{display:block;font-size:20px}.loss-v3-donut-center span{font-size:10px;color:#9eb3ce}
+        .loss-v3-donut-legend{display:flex;flex-direction:column;gap:15px;min-width:125px}.loss-v3-donut-legend div{display:grid;grid-template-columns:9px minmax(0,1fr) auto;align-items:center;gap:7px;font-size:10px;color:#c8d7e9}.loss-v3-donut-legend i{width:9px;height:9px;border-radius:50%}.loss-v3-donut-legend strong{font-size:10px;white-space:nowrap}
+        .loss-v3-table-wrap{overflow-x:auto}.loss-v3-table{width:100%;border-collapse:collapse;min-width:470px;font-size:11px}.loss-v3-table th,.loss-v3-table td{padding:10px 8px;text-align:right;border-bottom:1px solid #1d344e;white-space:nowrap}.loss-v3-table th:first-child,.loss-v3-table td:first-child{text-align:left}.loss-v3-table th{background:#142943;color:#b9cce2}.loss-v3-table td{font-variant-numeric:tabular-nums}.loss-v3-table .d{color:#bd91ff}.loss-v3-table .p{color:#ffbd35}.loss-v3-table .b{color:#ff7da5}.loss-v3-table .t{color:#11d8f4;font-weight:800}
+        .loss-v3-config-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 2px;border-bottom:1px solid #1c3450;font-size:11px}.loss-v3-config-row span,.loss-v3-config-row label{color:#b5c6db}.loss-v3-config-row strong{color:#f0f5ff;text-align:right}.loss-v3-config-row input{width:95px;accent-color:#08bde9}
+        .loss-v3-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}.loss-v3-primary,.loss-v3-secondary{display:flex;justify-content:center;align-items:center;gap:8px;border-radius:9px;padding:11px 8px;font-size:11px;font-weight:700}
+        .loss-v3-primary{border:1px solid #087fe8;background:linear-gradient(120deg,#0879f8,#075ed0);color:white}.loss-v3-secondary{border:1px solid #078dc8;background:#0b2037;color:#e4f4ff}
+        .loss-v3-note{color:#7189a6;font-size:9px;line-height:1.5;margin:10px 0 0}
+        @media(max-width:1050px){.loss-v3-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.loss-v3-grid,.loss-v3-bottom{grid-template-columns:1fr}}
+        @media(max-width:650px){.loss-v3-head{flex-direction:column}.loss-v3-kpis{grid-template-columns:1fr 1fr;gap:8px}.loss-v3-kpi{padding:10px;gap:7px}.loss-v3-kpi i{width:33px;height:33px}.loss-v3-kpi strong{font-size:17px}.loss-v3-panel{padding:12px}.loss-v3-donut-layout{flex-direction:column;padding:10px}.loss-v3-donut-legend{width:100%}.loss-v3-actions{grid-template-columns:1fr}.loss-v3-stream{flex-wrap:wrap}}
+      `}</style>
+      <section className="loss-v3-head">
+        <div><p className="loss-v3-eyebrow">MODEL TRAINING &amp; PERFORMANCE</p><h1>Loss Analysis</h1><p>Analyze training loss, individual loss components and convergence behavior of PINN models.</p></div>
+        <div className="loss-v3-status"><span className="loss-v3-demo">Demo mode</span><span className="loss-v3-connected">{error ? "Backend unavailable" : analysis ? "Backend connected" : "Connecting to backend"}</span></div>
       </section>
-
-      <p className="monitor-info">
-        {lossApiError
-          ? `Backend unavailable: ${lossApiError}. Local fallback calculations are shown.`
-          : backendExperimentData
-            ? `Backend analysis connected · Best experiment: ${backendExperimentData.best_experiment || "received"}`
-            : "Loading loss analysis from backend..."}
-      </p>
-
-      {/* LOSS FORMULA */}
-
-      <section className="loss-formula-card">
-        <p className="eyebrow">WEIGHTED LOSS FUNCTION</p>
-
-        <h2>
-          L<sub>total</sub> = w<sub>d</sub>L<sub>data</sub> +
-          w<sub>p</sub>L<sub>physics</sub> +
-          w<sub>b</sub>L<sub>boundary</sub>
-        </h2>
-
-        <p>
-          Each weight controls the contribution of its corresponding
-          loss component to the total loss.
-        </p>
+      <div className="loss-v3-stream"><span>● &nbsp;{error ? "Local fallback calculations active" : analysis ? "Loss analysis ready" : "Loading loss analysis..."}</span><small>Aggregate sample experiment results</small><button type="button" onClick={load} disabled={busy}><Activity size={17}/></button></div>
+      {error && <div className="loss-v3-error">Backend request failed: {error}. Showing local calculations from the existing demo inputs.</div>}
+      <section className="loss-v3-kpis">
+        <article className="loss-v3-kpi total"><i><Activity size={23}/></i><div><span>Total Loss</span><strong>{best.total_loss.toFixed(4)}</strong><small>Lowest weighted experiment</small></div></article>
+        <article className="loss-v3-kpi data"><i><ChartLine size={22}/></i><div><span>Data Loss</span><strong>{(best.data_loss*best.data_weight).toFixed(4)}</strong><small>Weighted contribution</small></div></article>
+        <article className="loss-v3-kpi physics"><i><Brain size={22}/></i><div><span>Physics Loss</span><strong>{(best.physics_loss*best.physics_weight).toFixed(4)}</strong><small>Weighted contribution</small></div></article>
+        <article className="loss-v3-kpi boundary"><i><ShieldAlert size={22}/></i><div><span>Boundary Loss</span><strong>{(best.boundary_loss*best.boundary_weight).toFixed(4)}</strong><small>Weighted contribution</small></div></article>
       </section>
-
-      {/* WEIGHT CONTROLS */}
-
-      <section className="loss-section">
-        <div className="section-heading">
-          <div>
-            <h2>Adjust Loss Weights</h2>
-            <p>
-              Change the weights to explore different configurations.
-            </p>
-          </div>
-        </div>
-
-        <div className="weight-controls">
-          <div className="weight-control">
-            <div className="weight-label">
-              <label>Data Loss Weight</label>
-              <strong>{weights.data.toFixed(1)}</strong>
-            </div>
-
-            <input
-              type="range"
-              min="0"
-              max="5"
-              step="0.1"
-              value={weights.data}
-              onChange={(event) =>
-                updateWeight("data", event.target.value)
-              }
-            />
-
-            <small>Controls data-fitting contribution.</small>
-          </div>
-
-          <div className="weight-control">
-            <div className="weight-label">
-              <label>Physics Loss Weight</label>
-              <strong>{weights.physics.toFixed(1)}</strong>
-            </div>
-
-            <input
-              type="range"
-              min="0"
-              max="5"
-              step="0.1"
-              value={weights.physics}
-              onChange={(event) =>
-                updateWeight("physics", event.target.value)
-              }
-            />
-
-            <small>Controls physics-equation contribution.</small>
-          </div>
-
-          <div className="weight-control">
-            <div className="weight-label">
-              <label>Boundary Loss Weight</label>
-              <strong>{weights.boundary.toFixed(1)}</strong>
-            </div>
-
-            <input
-              type="range"
-              min="0"
-              max="5"
-              step="0.1"
-              value={weights.boundary}
-              onChange={(event) =>
-                updateWeight("boundary", event.target.value)
-              }
-            />
-
-            <small>Controls boundary-condition contribution.</small>
-          </div>
-        </div>
-
-        <button
-          className="reset-weight-button"
-          onClick={() =>
-            setWeights({
-              data: 1.0,
-              physics: 1.0,
-              boundary: 1.0,
-            })
-          }
-        >
-          Reset weights
-        </button>
+      <section className="loss-v3-grid">
+        <article className="loss-v3-panel">
+          <div className="loss-v3-panel-head"><div className="loss-v3-panel-title"><span className="loss-v3-panel-icon"><ChartLine size={21}/></span><div><h2>Training Loss Curve</h2><p>Illustrative convergence profile · not recorded training history.</p></div></div><span className="loss-v3-tag">Demo · 0–1,000 epochs</span></div>
+          <svg className="loss-v3-chart" viewBox="0 0 700 205" role="img" aria-label="Illustrative loss curve preview">
+            {[0,1,2,3].map(i=><g key={i}><line x1="48" y1={25+i*45} x2="675" y2={25+i*45} stroke="#203a55" strokeDasharray="4 5"/><text x="40" y={29+i*45} fill="#91a8c3" fontSize="10" textAnchor="end">{["10⁻¹","10⁻²","10⁻³","10⁻⁴"][i]}</text></g>)}
+            <line x1="48" y1="20" x2="48" y2="164" stroke="#8298b4"/><line x1="48" y1="164" x2="675" y2="164" stroke="#8298b4"/>
+            {series.map(s=><g key={s.k}><polyline points={curve.map((p,i)=>`${x(i)},${y(p[s.k])}`).join(" ")} fill="none" stroke={s.c} strokeWidth="3" strokeLinecap="round"/>{curve.map((p,i)=><circle key={i} cx={x(i)} cy={y(p[s.k])} r="3.5" fill={s.c}/>)}</g>)}
+            {curve.map((p,i)=><text key={p.e} x={x(i)} y="184" fill="#9bb0c8" fontSize="10" textAnchor="middle">{p.e}</text>)}
+            <text x="360" y="201" fill="#9bb0c8" fontSize="10" textAnchor="middle">Epochs (illustrative)</text>
+          </svg>
+          <div className="loss-v3-legend">{series.map(s=><span key={s.k}><i style={{background:s.c}}/>{s.n}</span>)}</div>
+        </article>
+        <article className="loss-v3-panel">
+          <div className="loss-v3-panel-head"><div className="loss-v3-panel-title"><span className="loss-v3-panel-icon"><ChartLine size={21}/></span><div><h2>Loss Components</h2><p>Weighted share of {best.name}.</p></div></div></div>
+          <div className="loss-v3-donut-layout"><div className="loss-v3-donut" style={{background:gradient}}><div className="loss-v3-donut-center"><strong>{best.total_loss.toFixed(4)}</strong><span>Total Loss</span></div></div><div className="loss-v3-donut-legend">{parts.map(p=><div key={p.name}><i style={{background:p.color}}/><span>{p.name}</span><strong>{p.value.toFixed(4)} ({pct(p).toFixed(0)}%)</strong></div>)}</div></div>
+        </article>
       </section>
-
-      {/* CUSTOM WEIGHT RESULTS */}
-
-      <section className="loss-section">
-        <div className="section-heading">
-          <div>
-            <h2>Custom Weight Results</h2>
-            <p>Calculated using your selected weights.</p>
-          </div>
-        </div>
-
-        <div className="custom-loss-grid">
-          <div className="custom-loss-card">
-            <span>Data Weight</span>
-            <h2>{weights.data.toFixed(1)}</h2>
-          </div>
-
-          <div className="custom-loss-card">
-            <span>Physics Weight</span>
-            <h2>{weights.physics.toFixed(1)}</h2>
-          </div>
-
-          <div className="custom-loss-card">
-            <span>Boundary Weight</span>
-            <h2>{weights.boundary.toFixed(1)}</h2>
-          </div>
-        </div>
-
-        <div className="custom-best-card">
-          <div>
-            <p className="eyebrow">
-              LOWEST CUSTOM WEIGHTED LOSS
-            </p>
-
-            <h2>{customBest.name}</h2>
-
-            <p>
-              Among the three demonstration experiments
-            </p>
-          </div>
-
-          <div className="custom-best-value">
-            {customBest.total_loss.toFixed(6)}
-          </div>
-        </div>
-
-        <div className="history-table-wrapper">
-          <table className="history-table">
-            <thead>
-              <tr>
-                <th>Experiment</th>
-                <th>Custom Total Loss</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {customResults.map((experiment) => (
-                <tr key={experiment.name}>
-                  <td>{experiment.name}</td>
-                  <td>{experiment.total_loss.toFixed(6)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <section className="loss-v3-bottom">
+        <article className="loss-v3-panel"><div className="loss-v3-panel-head"><div className="loss-v3-panel-title"><span className="loss-v3-panel-icon"><LayoutDashboard size={21}/></span><div><h2>Experiment Results</h2><p>Aggregate values from the current demonstration API.</p></div></div></div>
+          <div className="loss-v3-table-wrap"><table className="loss-v3-table"><thead><tr><th>Experiment</th><th>Total Loss</th><th>Data Loss</th><th>Physics Loss</th><th>Boundary Loss</th></tr></thead><tbody>{results.map(r=><tr key={r.name}><td>{r.name}</td><td className="t">{r.total_loss.toFixed(4)}</td><td className="d">{r.data_loss.toFixed(4)}</td><td className="p">{r.physics_loss.toFixed(4)}</td><td className="b">{r.boundary_loss.toFixed(4)}</td></tr>)}</tbody></table></div>
+          <p className="loss-v3-note">Sample experiment inputs, not actual epoch-by-epoch trained PINN results.</p>
+        </article>
+        <article className="loss-v3-panel"><div className="loss-v3-panel-head"><div className="loss-v3-panel-title"><span className="loss-v3-panel-icon"><Settings size={21}/></span><div><h2>Experiment Configuration</h2><p>Adjust weighted-loss coefficients.</p></div></div></div>
+          <div className="loss-v3-config-row"><span>Model</span><strong>PINN · Demo experiments</strong></div>
+          <div className="loss-v3-config-row"><span>Optimizer</span><strong>Not supplied by current API</strong></div>
+          {["data","physics","boundary"].map(k=><div className="loss-v3-config-row" key={k}><label>{k[0].toUpperCase()+k.slice(1)} weight</label><input type="range" min="0" max="5" step=".1" value={weights[k]} onChange={e=>setWeights(old=>({...old,[k]:Number(e.target.value)}))}/><strong>{weights[k].toFixed(1)}</strong></div>)}
+          <div className="loss-v3-config-row"><span>Lowest custom result</span><strong>{customBest.name} · {customBest.total_loss.toFixed(4)}</strong></div>
+          <div className="loss-v3-actions"><button className="loss-v3-primary" onClick={load} disabled={busy}><Activity size={16}/>{busy?"Running...":"Run Analysis"}</button><button className="loss-v3-secondary" onClick={exportReport}><ChartLine size={16}/>Export Report</button></div>
+          <p className="loss-v3-note">Weight changes recalculate the existing sample experiments through FastAPI.</p>
+        </article>
       </section>
-
-      {/* ORIGINAL EXPERIMENT COMPARISON */}
-
-      <section className="loss-section">
-        <div className="section-heading">
-          <div>
-            <h2>Experiment Comparison</h2>
-            <p>
-              Original experiment configurations from loss_analysis.py.
-            </p>
-          </div>
-        </div>
-
-        <div className="experiment-grid">
-          {results.map((experiment) => (
-            <div
-              className="experiment-card"
-              key={experiment.name}
-            >
-              <div className="experiment-heading">
-                <h3>{experiment.name}</h3>
-
-                {experiment.name === bestExperiment.name && (
-                  <span className="best-experiment-badge">
-                    Lowest loss
-                  </span>
-                )}
-              </div>
-
-              <div className="experiment-value">
-                {experiment.total_loss.toFixed(6)}
-              </div>
-
-              <p className="experiment-caption">
-                Total weighted loss
-              </p>
-
-              <div className="experiment-breakdown">
-                <div>
-                  <span>Data loss</span>
-                  <strong>
-                    {experiment.data_loss.toFixed(3)}
-                  </strong>
-                </div>
-
-                <div>
-                  <span>Physics loss</span>
-                  <strong>
-                    {experiment.physics_loss.toFixed(3)}
-                  </strong>
-                </div>
-
-                <div>
-                  <span>Boundary loss</span>
-                  <strong>
-                    {experiment.boundary_loss.toFixed(3)}
-                  </strong>
-                </div>
-              </div>
-
-              <div className="experiment-weights">
-                <span>Weights:</span>{" "}
-                D {experiment.data_weight} ·
-                P {experiment.physics_weight} ·
-                B {experiment.boundary_weight}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* LOSS CHART */}
-
-      <section className="loss-section">
-        <div className="section-heading">
-          <div>
-            <h2>Weighted Loss Comparison</h2>
-            <p>Original experiment total loss values.</p>
-          </div>
-        </div>
-
-        <div className="loss-chart">
-          {results.map((experiment) => (
-            <div
-              className="loss-chart-row"
-              key={experiment.name}
-            >
-              <span>{experiment.name}</span>
-
-              <div className="loss-chart-track">
-                <div
-                  className={`loss-chart-bar ${
-                    experiment.name === bestExperiment.name
-                      ? "best-loss-bar"
-                      : ""
-                  }`}
-                  style={{
-                    width: `${
-                      (experiment.total_loss /
-                        Math.max(
-                          ...results.map((item) => item.total_loss),
-                          0.001
-                        )) *
-                      100
-                    }%`,
-                  }}
-                />
-              </div>
-
-              <strong>
-                {experiment.total_loss.toFixed(4)}
-              </strong>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* RESULT SUMMARY */}
-
-      <section className="loss-result">
-        <CheckCircle size={25} />
-
-        <div>
-          <p className="eyebrow">ORIGINAL EXPERIMENT RESULT</p>
-
-          <h2>
-            {bestExperiment.name} has the lowest weighted loss
-          </h2>
-
-          <p>
-            Lowest total loss:{" "}
-            {bestExperiment.total_loss.toFixed(6)}.
-            This identifies the lowest value under the selected
-            weighted-loss objective. It does not by itself prove
-            better physical accuracy or generalization.
-          </p>
-        </div>
-      </section>
-    </>
+    </div>
   );
 }
-
 
 // ======================================================
 // 9. OVERVIEW COMMAND CENTER
