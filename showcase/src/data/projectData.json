@@ -58,7 +58,20 @@
       "peakVramMb": 267.47,
       "finalFullDatasetLoss": 0.002324,
       "checkpoint": "checkpoints/fluid_flow/pinn_cylinder_lbfgs_finetuned.pt"
-    }
+    },
+    "adamLossMilestones": [
+      { "epoch": 1, "total": 0.904838, "data": 0.893183, "pde": 0.011655 },
+      { "epoch": 500, "total": 0.096316, "data": 0.095364, "pde": 0.000952 },
+      { "epoch": 1000, "total": 0.096359, "data": 0.095401, "pde": 0.000959 },
+      { "epoch": 1500, "total": 0.092112, "data": 0.090821, "pde": 0.001291 },
+      { "epoch": 2000, "total": 0.092157, "data": 0.090679, "pde": 0.001478 },
+      { "epoch": 2500, "total": 0.094094, "data": 0.092767, "pde": 0.001327 },
+      { "epoch": 3000, "total": 0.092818, "data": 0.091255, "pde": 0.001563 },
+      { "epoch": 3500, "total": 0.018069, "data": 0.013830, "pde": 0.004239 },
+      { "epoch": 4000, "total": 0.010621, "data": 0.007499, "pde": 0.003121 },
+      { "epoch": 4500, "total": 0.007878, "data": 0.005539, "pde": 0.002340 },
+      { "epoch": 5000, "total": 0.005811, "data": 0.004054, "pde": 0.001757 }
+    ]
   },
   "snapshots": [
     {
