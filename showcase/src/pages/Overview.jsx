@@ -24,6 +24,42 @@ export default function Overview({ data }) {
         <MetricCard label="Hardware & Tests" value="NVIDIA RTX 4050" subtext={`${tests.passed}/${tests.passed} pytest checks passing`} />
       </section>
 
+      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+        <h3 className="mb-4 text-sm font-semibold text-slate-900">
+          Adam vs. L-BFGS Performance Summary (Leakage-Free Split)
+        </h3>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <MetricCard
+            label="u-Velocity L2"
+            value={meanErrors.lbfgs.relL2U.toFixed(4)}
+            subtext={`Adam: ${meanErrors.adam.relL2U.toFixed(4)}`}
+            accent
+          />
+          <MetricCard
+            label="v-Velocity L2"
+            value={meanErrors.lbfgs.relL2V.toFixed(4)}
+            subtext={`Adam: ${meanErrors.adam.relL2V.toFixed(4)}`}
+            accent
+          />
+          <MetricCard
+            label="Pressure L2"
+            value={meanErrors.lbfgs.relL2P.toFixed(4)}
+            subtext={`Adam: ${meanErrors.adam.relL2P.toFixed(4)}`}
+            accent
+          />
+          <MetricCard
+            label="Training Time"
+            value={`${(benchmark.adam.runtimeSec + benchmark.lbfgs.runtimeSec).toFixed(1)}s`}
+            subtext={`Adam ${benchmark.adam.runtimeSec}s + L-BFGS ${benchmark.lbfgs.runtimeSec}s`}
+          />
+          <MetricCard
+            label="Peak GPU VRAM"
+            value={`${benchmark.adam.peakVramMb} MB`}
+            subtext={`L-BFGS: ${benchmark.lbfgs.peakVramMb} MB`}
+          />
+        </div>
+      </section>
+
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
           <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-slate-900">

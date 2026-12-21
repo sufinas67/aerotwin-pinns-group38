@@ -37,20 +37,23 @@ export default function Pressure({ data }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {data.snapshots.map((s, idx) => (
-            <button
-              key={s.index}
-              type="button"
-              onClick={() => setSelectedIdx(idx)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
-                idx === selectedIdx
-                  ? "bg-blue-600 text-white shadow-xs"
-                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
-              }`}
-            >
-              Snapshot {s.index} (t={s.time.toFixed(1)})
-            </button>
-          ))}
+          {data.snapshots.map((s, idx) => {
+            const tag = s.index === 0 ? "Start" : s.index === 199 ? "End" : s.index === 100 ? "Mid" : "Interior";
+            return (
+              <button
+                key={s.index}
+                type="button"
+                onClick={() => setSelectedIdx(idx)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+                  idx === selectedIdx
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                t={s.time.toFixed(1)} · {tag} (#{s.index})
+              </button>
+            );
+          })}
         </div>
       </div>
 

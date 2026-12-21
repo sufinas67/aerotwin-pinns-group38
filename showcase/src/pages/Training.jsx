@@ -2,7 +2,34 @@ import MetricCard from "../components/MetricCard";
 import PlotlyChart from "../components/PlotlyChart";
 
 export default function Training({ data }) {
-  const { adam, lbfgs } = data.benchmark;
+  const { adam, lbfgs, adamLossMilestones } = data.benchmark;
+
+  const lossProgressionData = [
+    {
+      name: "Total Loss",
+      x: adamLossMilestones.map((m) => m.epoch),
+      y: adamLossMilestones.map((m) => m.total),
+      type: "scatter",
+      mode: "lines+markers",
+      line: { color: "#2563eb", width: 2.5 },
+    },
+    {
+      name: "Data Loss (u, v)",
+      x: adamLossMilestones.map((m) => m.epoch),
+      y: adamLossMilestones.map((m) => m.data),
+      type: "scatter",
+      mode: "lines+markers",
+      line: { color: "#0284c7", width: 2, dash: "dot" },
+    },
+    {
+      name: "PDE Residual Loss",
+      x: adamLossMilestones.map((m) => m.epoch),
+      y: adamLossMilestones.map((m) => m.pde),
+      type: "scatter",
+      mode: "lines+markers",
+      line: { color: "#64748b", width: 2 },
+    },
+  ];
 
   const runtimeData = [
     {
@@ -50,6 +77,26 @@ export default function Training({ data }) {
           value={`${lbfgs.peakVramMb} MB`}
           subtext="Chunked full-dataset (batch=2,500)"
           accent
+        />
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-900">
+            Adam Loss Progression (Recorded 5,000-Epoch Milestones, Log Scale)
+          </h3>
+          <span className="text-xs text-slate-500">
+            Plateau broken between epochs 3,000 and 3,500 as vortex shedding emerged
+          </span>
+        </div>
+        <PlotlyChart
+          data={lossProgressionData}
+          layout={{
+            height: 320,
+            xaxis: { title: "Adam Epoch" },
+            yaxis: { title: "MSE Loss (Log Scale)", type: "log" },
+            legend: { orientation: "h", y: -0.22 },
+          }}
         />
       </section>
 
