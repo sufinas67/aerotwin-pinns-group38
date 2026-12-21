@@ -7,6 +7,7 @@ import Velocity from "./pages/Velocity";
 import Pressure from "./pages/Pressure";
 import Training from "./pages/Training";
 import Evaluation from "./pages/Evaluation";
+import Insights from "./pages/Insights";
 
 const PAGE_MAP = {
   overview: Overview,
@@ -14,6 +15,7 @@ const PAGE_MAP = {
   pressure: Pressure,
   training: Training,
   evaluation: Evaluation,
+  insights: Insights,
 };
 
 export default function App() {
