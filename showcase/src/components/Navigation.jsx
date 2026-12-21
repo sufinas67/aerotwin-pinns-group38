@@ -1,4 +1,4 @@
-import { BarChart3, Cpu, Gauge, LayoutDashboard, Waves } from "lucide-react";
+import { BarChart3, BookOpen, Cpu, Gauge, LayoutDashboard, Waves } from "lucide-react";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -6,6 +6,7 @@ const TABS = [
   { id: "pressure", label: "Pressure", icon: Gauge },
   { id: "training", label: "Training", icon: Cpu },
   { id: "evaluation", label: "Evaluation", icon: BarChart3 },
+  { id: "insights", label: "Insights", icon: BookOpen },
 ];
 
 export default function Navigation({ activeTab, onSelectTab }) {
