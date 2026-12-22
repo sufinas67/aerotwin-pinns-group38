@@ -1,20 +1,65 @@
-import { AlertCircle, CheckCircle2, Cpu, Layers } from "lucide-react";
+import { useState } from "react";
+import { AlertCircle, CheckCircle2, Cpu, FileDown, Layers, Loader2 } from "lucide-react";
 import MetricCard from "../components/MetricCard";
+import { exportModule4ReportPdf } from "../utils/exportReportPdf";
 
 export default function Overview({ data }) {
   const { dataset, physics, benchmark, meanErrors, tests, limitations } = data;
+  const [exportState, setExportState] = useState("idle"); // "idle" | "loading" | "success" | "error"
+  const [exportError, setExportError] = useState("");
+
+  async function handleExport() {
+    setExportState("loading");
+    setExportError("");
+    try {
+      await exportModule4ReportPdf(data);
+      setExportState("success");
+    } catch (err) {
+      setExportState("error");
+      setExportError(err instanceof Error ? err.message : "Failed to generate PDF report.");
+    }
+  }
 
   return (
     <div className="space-y-6">
-      <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-6">
-        <h2 className="text-base font-semibold text-slate-900">
-          2D Incompressible Cylinder Wake Reconstruction
-        </h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-          Data-assimilated Physics-Informed Neural Network (PINN) reconstructing velocity (u, v) and
-          unsupervised pressure (p) in the downstream wake of a circular cylinder at Reynolds number 100
-          using sparse observations and the 2D Navier–Stokes equations.
-        </p>
+      <section className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-6">
+        <div className="max-w-3xl">
+          <h2 className="text-base font-semibold text-slate-900">
+            2D Incompressible Cylinder Wake Reconstruction
+          </h2>
+          <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+            Data-assimilated Physics-Informed Neural Network (PINN) reconstructing velocity (u, v) and
+            unsupervised pressure (p) in the downstream wake of a circular cylinder at Reynolds number 100
+            using sparse observations and the 2D Navier–Stokes equations.
+          </p>
+        </div>
+        <div className="flex flex-col items-start gap-1.5 sm:items-end">
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={exportState === "loading"}
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
+          >
+            {exportState === "loading" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <FileDown className="h-4 w-4" />
+            )}
+            {exportState === "loading" ? "Generating PDF..." : "Export Report"}
+          </button>
+          {exportState === "success" ? (
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Report downloaded (PDF)
+            </span>
+          ) : null}
+          {exportState === "error" ? (
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-red-600">
+              <AlertCircle className="h-3.5 w-3.5" />
+              {exportError}
+            </span>
+          ) : null}
+        </div>
       </section>
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
