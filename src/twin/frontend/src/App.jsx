@@ -67,6 +67,7 @@ const navigation = [
   { name: "Sensor Monitoring", icon: Activity },
   { name: "Alarms", icon: Bell },
   { name: "Loss Analysis", icon: ChartLine },
+  { name: "Team Integration", icon: Activity },
 ];
 
 // ======================================================
@@ -1228,6 +1229,406 @@ function OverviewPage({
   );
 }
 
+
+// ======================================================
+// TEAM MODULE INTEGRATION PAGE
+// ======================================================
+
+
+function TeamIntegrationPage() {
+  const [integration, setIntegration] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const loadIntegration = async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      const result = await apiGet("/api/integration/modules");
+      setIntegration(result);
+    } catch (err) {
+      setError(err.message || "Could not load integration status.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadIntegration();
+  }, []);
+
+  const modules = integration?.modules || [];
+  const available = modules.filter(m => m.status === "available").length;
+
+  const fluid = modules.find(m => m.id === "fluid_flow");
+  const results = fluid?.results || {};
+  const adam = results.mean_relative_l2_errors?.adam || {};
+  const lbfgs = results.mean_relative_l2_errors?.lbfgs || {};
+  const tests = results.tests || {};
+
+  const panel = {
+    background: "#111e31",
+    border: "1px solid #263b56",
+    borderRadius: 16,
+    padding: 20,
+    minWidth: 0,
+  };
+
+  const metricRows = [
+    { name: "Velocity u", adam: adam.u, lbfgs: lbfgs.u },
+    { name: "Velocity v", adam: adam.v, lbfgs: lbfgs.v },
+    {
+      name: "Pressure",
+      adam: adam.pressure_centered,
+      lbfgs: lbfgs.pressure_centered,
+    },
+  ];
+
+  return (
+    <section style={{ color: "#e8eef8", width: "100%" }}>
+      <style>{`
+        .ti-grid {
+          display:grid;
+          grid-template-columns:repeat(auto-fit,minmax(250px,1fr));
+          gap:16px;
+        }
+        .ti-metric {
+          padding:15px;
+          background:#0b1728;
+          border:1px solid #263b56;
+          border-radius:12px;
+        }
+        .ti-track {
+          height:9px;
+          border-radius:10px;
+          background:#26364d;
+          overflow:hidden;
+          margin-top:6px;
+        }
+        .ti-fill {
+          height:100%;
+          border-radius:10px;
+        }
+        .ti-table {
+          width:100%;
+          border-collapse:collapse;
+          font-size:13px;
+        }
+        .ti-table th,.ti-table td {
+          padding:12px 9px;
+          text-align:left;
+          border-bottom:1px solid #263b56;
+        }
+        .ti-table th {color:#9db2cd}
+        .ti-table td {color:#e8eef8}
+        @media(max-width:600px) {
+          .ti-table {font-size:11px}
+          .ti-table th,.ti-table td {padding:9px 5px}
+        }
+      `}</style>
+
+      <header style={{
+        display:"flex",
+        justifyContent:"space-between",
+        alignItems:"flex-start",
+        flexWrap:"wrap",
+        gap:16,
+        marginBottom:24
+      }}>
+        <div>
+          <p style={{
+            color:"#48a0ff",
+            fontSize:12,
+            fontWeight:800,
+            letterSpacing:1.5
+          }}>AEROTWIN · GROUP 38</p>
+          <h1 style={{fontSize:"clamp(28px,3vw,40px)",margin:"8px 0"}}>
+            Team Module Integration
+          </h1>
+          <p style={{color:"#9db2cd",margin:0}}>
+            Combined progress and evaluation status of the project modules.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={loadIntegration}
+          disabled={loading}
+          style={{
+            background:"#176cf0",
+            color:"#fff",
+            border:0,
+            borderRadius:10,
+            padding:"11px 16px",
+            fontWeight:700,
+            cursor:"pointer"
+          }}
+        >
+          {loading ? "Refreshing..." : "Refresh status"}
+        </button>
+      </header>
+
+      {loading && !integration && (
+        <div style={panel}>Loading integration data...</div>
+      )}
+
+      {error && (
+        <div style={{...panel,borderColor:"#713b42",color:"#ffb1b1"}}>
+          {error}
+        </div>
+      )}
+
+      {integration && (
+        <>
+          <div className="ti-grid" style={{marginBottom:20}}>
+            <div style={panel}>
+              <p style={{color:"#9db2cd"}}>Project</p>
+              <h2>{integration.project}</h2>
+              <small style={{color:"#9db2cd"}}>{integration.team}</small>
+            </div>
+
+            <div style={panel}>
+              <p style={{color:"#9db2cd"}}>Modules tracked</p>
+              <strong style={{fontSize:32,color:"#58a5ff"}}>
+                {integration.total_modules ?? modules.length}
+              </strong>
+            </div>
+
+            <div style={panel}>
+              <p style={{color:"#9db2cd"}}>Results available</p>
+              <strong style={{fontSize:32,color:"#43e4b3"}}>
+                {integration.available_modules ?? available}
+              </strong>
+              <p style={{color:"#9db2cd",fontSize:12}}>
+                Awaiting: {modules.length - available}
+              </p>
+            </div>
+          </div>
+
+          <h2 style={{margin:"25px 0 14px"}}>Module Status</h2>
+
+          <div className="ti-grid">
+            {modules.map(module => {
+              const ready = module.status === "available";
+              const isBenchmark = module.result_type === "benchmark_summary";
+
+              return (
+                <article key={module.id} style={{
+                  ...panel,
+                  borderColor:ready ? "#176b5b" : "#55462a"
+                }}>
+                  <div style={{
+                    display:"flex",
+                    justifyContent:"space-between",
+                    gap:10,
+                    alignItems:"center"
+                  }}>
+                    <span style={{fontSize:11,color:"#6daeff",fontWeight:800}}>
+                      {module.id?.replaceAll("_"," ").toUpperCase()}
+                    </span>
+                    <span style={{
+                      color:ready ? "#43e4b3" : "#fbbf24",
+                      fontSize:11,
+                      fontWeight:800
+                    }}>
+                      {ready ? "● AVAILABLE" : "◷ AWAITING"}
+                    </span>
+                  </div>
+
+                  <h3 style={{fontSize:18,margin:"14px 0 7px"}}>
+                    {module.name}
+                  </h3>
+
+                  <p style={{color:"#9db2cd",fontSize:13}}>
+                    Owner: {module.owner}
+                  </p>
+
+                  {ready ? (
+                    <>
+                      <p style={{color:"#43e4b3",fontSize:12}}>
+                        {isBenchmark ? "Benchmark summary loaded" : "Runtime results loaded"}
+                      </p>
+                      <p style={{color:"#9db2cd",fontSize:11,overflowWrap:"anywhere"}}>
+                        Source: {module.source}
+                      </p>
+                      {module.message && (
+                        <p style={{fontSize:12,color:"#aabbd0"}}>
+                          {module.message}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <p style={{color:"#aabbd0",fontSize:13}}>
+                        {module.message || "Waiting for evaluation results."}
+                      </p>
+                      <p style={{fontSize:12,color:"#9db2cd"}}>
+                        Expected metrics:
+                      </p>
+                      <ul style={{color:"#c5d8ef",fontSize:12,paddingLeft:18}}>
+                        {(module.expected_metrics || []).map(item => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+
+          {fluid?.status === "available" && (
+            <>
+              <h2 style={{margin:"30px 0 14px"}}>
+                Module 4 · Fluid Flow Benchmark
+              </h2>
+
+              <div style={panel}>
+                <div style={{
+                  display:"flex",
+                  justifyContent:"space-between",
+                  gap:12,
+                  flexWrap:"wrap"
+                }}>
+                  <div>
+                    <h3 style={{margin:"0 0 6px"}}>Adam vs L-BFGS</h3>
+                    <p style={{color:"#9db2cd",fontSize:12}}>
+                      Mean relative L2 error · Lower is better
+                    </p>
+                  </div>
+                  <span style={{color:"#43e4b3",fontWeight:800}}>
+                    Benchmark data
+                  </span>
+                </div>
+
+                {metricRows.map(metric => {
+                  if (
+                    !Number.isFinite(metric.adam) ||
+                    !Number.isFinite(metric.lbfgs)
+                  ) return null;
+
+                  const max = Math.max(metric.adam,metric.lbfgs,0.0001);
+
+                  return (
+                    <div key={metric.name} className="ti-metric"
+                      style={{marginTop:14}}>
+                      <strong>{metric.name}</strong>
+
+                      <div style={{
+                        display:"flex",
+                        justifyContent:"space-between",
+                        fontSize:12,
+                        marginTop:12
+                      }}>
+                        <span>Adam: {metric.adam.toFixed(4)}</span>
+                        <span style={{color:"#43e4b3"}}>
+                          L-BFGS: {metric.lbfgs.toFixed(4)}
+                        </span>
+                      </div>
+
+                      <div className="ti-track">
+                        <div className="ti-fill" style={{
+                          width:`${metric.adam/max*100}%`,
+                          background:"#f59e0b"
+                        }}/>
+                      </div>
+
+                      <div className="ti-track">
+                        <div className="ti-fill" style={{
+                          width:`${metric.lbfgs/max*100}%`,
+                          background:"#18d5a4"
+                        }}/>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                <div style={{
+                  display:"flex",
+                  gap:20,
+                  flexWrap:"wrap",
+                  marginTop:16,
+                  fontSize:12,
+                  color:"#c5d8ef"
+                }}>
+                  <span>🟠 Adam</span>
+                  <span>🟢 L-BFGS</span>
+                </div>
+              </div>
+
+              <div className="ti-grid" style={{marginTop:16}}>
+                <div style={panel}>
+                  <p style={{color:"#9db2cd"}}>Adam lowest training loss</p>
+                  <strong style={{fontSize:26}}>
+                    {results.training?.adam_lowest_training_loss?.toFixed(6) ?? "N/A"}
+                  </strong>
+                </div>
+                <div style={panel}>
+                  <p style={{color:"#9db2cd"}}>L-BFGS final loss</p>
+                  <strong style={{fontSize:26}}>
+                    {results.training?.lbfgs_final_full_dataset_loss?.toFixed(6) ?? "N/A"}
+                  </strong>
+                </div>
+                <div style={panel}>
+                  <p style={{color:"#9db2cd"}}>Tests passed</p>
+                  <strong style={{fontSize:26,color:"#43e4b3"}}>
+                    {tests.passed ?? 0} / {(tests.passed ?? 0) + (tests.failed ?? 0)}
+                  </strong>
+                  <p style={{color:"#9db2cd",fontSize:12}}>
+                    Failed: {tests.failed ?? 0}
+                  </p>
+                </div>
+              </div>
+
+              <div style={{...panel,marginTop:16}}>
+                <h3>Benchmark comparison table</h3>
+                <div style={{overflowX:"auto"}}>
+                  <table className="ti-table">
+                    <thead>
+                      <tr>
+                        <th>Metric</th>
+                        <th>Adam</th>
+                        <th>L-BFGS</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {metricRows.map(metric => (
+                        <tr key={metric.name}>
+                          <td>{metric.name}</td>
+                          <td>{Number.isFinite(metric.adam) ? metric.adam.toFixed(4) : "N/A"}</td>
+                          <td style={{color:"#43e4b3"}}>
+                            {Number.isFinite(metric.lbfgs) ? metric.lbfgs.toFixed(4) : "N/A"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {Array.isArray(results.limitations) && (
+                <div style={{...panel,marginTop:16}}>
+                  <h3>Benchmark limitations</h3>
+                  <ul style={{color:"#c5d8ef",lineHeight:1.8}}>
+                    {results.limitations.map((item,index) => (
+                      <li key={index}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <p style={{color:"#8ea5c1",fontSize:11,marginTop:12}}>
+                These are supplied benchmark results, not live inference from the dashboard.
+              </p>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 // ======================================================
 // 10. MAIN APPLICATION
 // ======================================================
@@ -1427,6 +1828,7 @@ function App() {
   const isComparison = activePage === "Model Comparison";
   const isMonitoring = activePage === "Sensor Monitoring";
   const isAlarms = activePage === "Alarms";
+  const isTeamIntegration = activePage === "Team Integration";
 
   // ====================================================
   // MAIN UI
@@ -1500,9 +1902,14 @@ function App() {
         
         <div className="page-content">
 
-          {/* LOSS ANALYSIS */}
+          {/* TEAM MODULE INTEGRATION */}
 
-          {isLossAnalysis ? (
+          {isTeamIntegration ? (
+            <TeamIntegrationPage />
+
+          /* LOSS ANALYSIS */
+
+          ) : isLossAnalysis ? (
             <LossAnalysisPage />
 
           /* MODEL COMPARISON */
