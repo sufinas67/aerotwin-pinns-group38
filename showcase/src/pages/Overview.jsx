@@ -45,7 +45,7 @@ export default function Overview({ data }) {
             ) : (
               <FileDown className="h-4 w-4" />
             )}
-            {exportState === "loading" ? "Generating PDF..." : "Export Report"}
+            {exportState === "loading" ? "Generating PDF..." : "Download Project Report"}
           </button>
           {exportState === "success" ? (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
