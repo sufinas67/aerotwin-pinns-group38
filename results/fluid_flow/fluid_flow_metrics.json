@@ -1,0 +1,65 @@
+{
+  "module_name": "Module 4: Fluid Flow",
+  "model_name": "CylinderPINN (8x32 tanh MLP, Streamfunction-Pressure)",
+  "reynolds_number": 100.0,
+  "dataset_information": {
+    "name": "cylinder_nektar_wake.mat",
+    "source": "Raissi et al. (2019) PINNs Benchmark (Nektar++ Re=100)",
+    "spatial_points": 5000,
+    "time_snapshots": 200,
+    "total_points": 1000000,
+    "domain": {
+      "x_min": 1.0,
+      "x_max": 8.0,
+      "y_min": -2.0,
+      "y_max": 2.0,
+      "t_min": 0.0,
+      "t_max": 19.9,
+      "dt": 0.1
+    },
+    "training_samples": 5000,
+    "collocation_samples": 5000
+  },
+  "reserved_evaluation_snapshots": [0, 50, 100, 150, 199],
+  "adam_metrics": {
+    "relative_l2_u": 0.0651,
+    "relative_l2_v": 0.3094,
+    "relative_l2_p_centered": 0.3532,
+    "per_snapshot": [
+      { "snapshot": 0, "time": 0.0, "relative_l2_u": 0.0938, "relative_l2_v": 0.6709, "relative_l2_p_centered": 0.5894 },
+      { "snapshot": 50, "time": 5.0, "relative_l2_u": 0.0510, "relative_l2_v": 0.1573, "relative_l2_p_centered": 0.2858 },
+      { "snapshot": 100, "time": 10.0, "relative_l2_u": 0.0398, "relative_l2_v": 0.1839, "relative_l2_p_centered": 0.2179 },
+      { "snapshot": 150, "time": 15.0, "relative_l2_u": 0.0490, "relative_l2_v": 0.1927, "relative_l2_p_centered": 0.2556 },
+      { "snapshot": 199, "time": 19.9, "relative_l2_u": 0.0918, "relative_l2_v": 0.3422, "relative_l2_p_centered": 0.4172 }
+    ]
+  },
+  "lbfgs_metrics": {
+    "relative_l2_u": 0.0395,
+    "relative_l2_v": 0.1457,
+    "relative_l2_p_centered": 0.2499,
+    "per_snapshot": [
+      { "snapshot": 0, "time": 0.0, "relative_l2_u": 0.0742, "relative_l2_v": 0.3370, "relative_l2_p_centered": 0.4982 },
+      { "snapshot": 50, "time": 5.0, "relative_l2_u": 0.0258, "relative_l2_v": 0.0820, "relative_l2_p_centered": 0.1488 },
+      { "snapshot": 100, "time": 10.0, "relative_l2_u": 0.0277, "relative_l2_v": 0.0777, "relative_l2_p_centered": 0.1773 },
+      { "snapshot": 150, "time": 15.0, "relative_l2_u": 0.0248, "relative_l2_v": 0.0773, "relative_l2_p_centered": 0.1569 },
+      { "snapshot": 199, "time": 19.9, "relative_l2_u": 0.0450, "relative_l2_v": 0.1544, "relative_l2_p_centered": 0.2684 }
+    ]
+  },
+  "mean_training_time_seconds": {
+    "adam_5000_epochs": 734.01,
+    "lbfgs_chunked_full_dataset": 125.51,
+    "total": 859.52
+  },
+  "peak_gpu_memory_mb": {
+    "adam": 534.22,
+    "lbfgs": 267.47,
+    "gpu_device": "NVIDIA GeForce RTX 4050 Laptop GPU"
+  },
+  "evaluation_methodology": "Leakage-free temporal split: snapshots [0, 50, 100, 150, 199] excluded from training observations (0% temporal overlap); pressure evaluated after per-snapshot mean-centering.",
+  "limitations": [
+    "Data-assimilated downstream wake reconstruction PINN using sparse velocity observations, not a complete forward cylinder CFD solver.",
+    "Boundary and initial-condition loss weights are 0.0 (no cylinder no-slip, inflow, or t=0 IC enforced).",
+    "Pressure is unsupervised and mean-centered independently per snapshot to remove constant gauge offsets.",
+    "CUDA checkpoint resume is a reproducible warm-start rather than bit-exact continuation."
+  ]
+}
