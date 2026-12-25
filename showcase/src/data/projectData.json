@@ -1,0 +1,138 @@
+{
+  "project": {
+    "name": "AeroTwin",
+    "assignment": "ITS/DSML/1800",
+    "team": "Team Group 38",
+    "module": "Module 4: Fluid Flow (2D Cylinder Wake PINN)",
+    "branch": "intern-paresh",
+    "hardware": "NVIDIA GeForce RTX 4050 Laptop GPU (6 GB VRAM)",
+    "framework": "PyTorch 2.11.0+cu128 (Python 3.13.15)"
+  },
+  "dataset": {
+    "name": "cylinder_nektar_wake.mat",
+    "source": "Raissi et al. (2019) PINNs Benchmark (Nektar++ Re=100)",
+    "spatialPoints": 5000,
+    "timeSnapshots": 200,
+    "totalPoints": 1000000,
+    "domain": {
+      "x": [1.0, 8.0],
+      "y": [-2.0, 2.0],
+      "t": [0.0, 19.9],
+      "dt": 0.1
+    },
+    "reservedEvalSnapshots": [0, 50, 100, 150, 199],
+    "trainingSamples": 5000,
+    "collocationSamples": 5000
+  },
+  "physics": {
+    "reynoldsNumber": 100,
+    "lambda1": 1.0,
+    "lambda2": 0.01,
+    "formulation": "Streamfunction-Pressure (psi, p) -> u = d(psi)/dy, v = -d(psi)/dx",
+    "architecture": "8 hidden layers x 32 units (tanh), [-1, 1]^3 normalization",
+    "lossWeights": {
+      "data": 1.0,
+      "pde": 1.0,
+      "boundary": 0.0,
+      "initial": 0.0
+    }
+  },
+  "benchmark": {
+    "adam": {
+      "epochs": 5000,
+      "batchSize": 2500,
+      "lr": 0.001,
+      "runtimeSec": 734.01,
+      "peakVramMb": 534.22,
+      "finalMiniBatchLoss": 0.007622,
+      "lowestTrainLoss": 0.007234,
+      "lowestTrainLossEpoch": 4972,
+      "checkpoint": "checkpoints/fluid_flow/pinn_cylinder_lowest_train_loss.pt"
+    },
+    "lbfgs": {
+      "maxIter": 500,
+      "historySize": 50,
+      "lineSearch": "strong_wolfe",
+      "dataset": "5,000 training + 5,000 collocation (chunk_size=2500)",
+      "runtimeSec": 125.51,
+      "peakVramMb": 267.47,
+      "finalFullDatasetLoss": 0.002324,
+      "checkpoint": "checkpoints/fluid_flow/pinn_cylinder_lbfgs_finetuned.pt"
+    },
+    "adamLossMilestones": [
+      { "epoch": 1, "total": 0.904838, "data": 0.893183, "pde": 0.011655 },
+      { "epoch": 500, "total": 0.096316, "data": 0.095364, "pde": 0.000952 },
+      { "epoch": 1000, "total": 0.096359, "data": 0.095401, "pde": 0.000959 },
+      { "epoch": 1500, "total": 0.092112, "data": 0.090821, "pde": 0.001291 },
+      { "epoch": 2000, "total": 0.092157, "data": 0.090679, "pde": 0.001478 },
+      { "epoch": 2500, "total": 0.094094, "data": 0.092767, "pde": 0.001327 },
+      { "epoch": 3000, "total": 0.092818, "data": 0.091255, "pde": 0.001563 },
+      { "epoch": 3500, "total": 0.018069, "data": 0.013830, "pde": 0.004239 },
+      { "epoch": 4000, "total": 0.010621, "data": 0.007499, "pde": 0.003121 },
+      { "epoch": 4500, "total": 0.007878, "data": 0.005539, "pde": 0.002340 },
+      { "epoch": 5000, "total": 0.005811, "data": 0.004054, "pde": 0.001757 }
+    ]
+  },
+  "snapshots": [
+    {
+      "index": 0,
+      "time": 0.0,
+      "plot": "/results/wake_snapshot_0_comparison.png",
+      "adam": { "relL2U": 0.0938, "relL2V": 0.6709, "relL2P": 0.5894 },
+      "lbfgs": { "relL2U": 0.0742, "relL2V": 0.3370, "relL2P": 0.4982 }
+    },
+    {
+      "index": 50,
+      "time": 5.0,
+      "plot": "/results/wake_snapshot_50_comparison.png",
+      "adam": { "relL2U": 0.0510, "relL2V": 0.1573, "relL2P": 0.2858 },
+      "lbfgs": { "relL2U": 0.0258, "relL2V": 0.0820, "relL2P": 0.1488 }
+    },
+    {
+      "index": 100,
+      "time": 10.0,
+      "plot": "/results/wake_snapshot_100_comparison.png",
+      "adam": { "relL2U": 0.0398, "relL2V": 0.1839, "relL2P": 0.2179 },
+      "lbfgs": { "relL2U": 0.0277, "relL2V": 0.0777, "relL2P": 0.1773 }
+    },
+    {
+      "index": 150,
+      "time": 15.0,
+      "plot": "/results/wake_snapshot_150_comparison.png",
+      "adam": { "relL2U": 0.0490, "relL2V": 0.1927, "relL2P": 0.2556 },
+      "lbfgs": { "relL2U": 0.0248, "relL2V": 0.0773, "relL2P": 0.1569 }
+    },
+    {
+      "index": 199,
+      "time": 19.9,
+      "plot": "/results/wake_snapshot_199_comparison.png",
+      "adam": { "relL2U": 0.0918, "relL2V": 0.3422, "relL2P": 0.4172 },
+      "lbfgs": { "relL2U": 0.0450, "relL2V": 0.1544, "relL2P": 0.2684 }
+    }
+  ],
+  "meanErrors": {
+    "adam": { "relL2U": 0.0651, "relL2V": 0.3094, "relL2P": 0.3532 },
+    "lbfgs": { "relL2U": 0.0395, "relL2V": 0.1457, "relL2P": 0.2499 }
+  },
+  "temporalProbes": {
+    "plot": "/results/temporal_probes.png",
+    "note": "Generated from the earlier 5,000-epoch Adam checkpoint (pinn_cylinder_best_adam.pt); shows std_t matching across all 200 snapshots.",
+    "probes": [
+      { "label": "Near wake (1.99, -0.04)", "uTrueStd": 0.0904, "uPredStd": 0.0599, "vTrueStd": 0.4061, "vPredStd": 0.3617 },
+      { "label": "Mid wake (3.47, 0.53)", "uTrueStd": 0.2252, "uPredStd": 0.2236, "vTrueStd": 0.3682, "vPredStd": 0.3519 },
+      { "label": "Far wake (6.02, -0.04)", "uTrueStd": 0.0571, "uPredStd": 0.0524, "vTrueStd": 0.4031, "vPredStd": 0.3910 }
+    ]
+  },
+  "tests": {
+    "command": ".venv\\Scripts\\python.exe -m pytest -v tests/test_fluid_flow.py",
+    "passed": 21,
+    "failed": 0,
+    "durationSec": 19.56
+  },
+  "limitations": [
+    "Downstream wake reconstruction PINN using sparse velocity observations — not a forward cylinder CFD solver.",
+    "Boundary and initial-condition loss weights are 0.0 (no cylinder no-slip, inflow, or t=0 IC enforced).",
+    "Pressure is unsupervised and mean-centered independently per snapshot to remove constant gauge offsets.",
+    "CUDA checkpoint resume is a reproducible warm-start rather than bit-exact continuation."
+  ]
+}
