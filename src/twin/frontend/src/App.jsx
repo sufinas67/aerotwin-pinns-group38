@@ -1261,7 +1261,9 @@ function TeamIntegrationPage() {
   const modules = integration?.modules || [];
   const available = modules.filter(m => m.status === "available").length;
 
+  const core = modules.find(m => m.id === "core_burgers");
   const fluid = modules.find(m => m.id === "fluid_flow");
+  const beam = modules.find(m => m.id === "wing_beam");
   const results = fluid?.results || {};
   const adam = results.mean_relative_l2_errors?.adam || {};
   const lbfgs = results.mean_relative_l2_errors?.lbfgs || {};
@@ -1452,6 +1454,64 @@ function TeamIntegrationPage() {
                       <p style={{color:"#9db2cd",fontSize:11,overflowWrap:"anywhere"}}>
                         Source: {module.source}
                       </p>
+                      {module.id === "wing_beam" && module.results && (
+                        <div style={{
+                          display:"grid",
+                          gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",
+                          gap:9,
+                          marginTop:12
+                        }}>
+                          {[
+                            ["Deflection rel. L2", module.results.rel_L2_deflection],
+                            ["Moment rel. L2", module.results.rel_L2_moment],
+                            ["Tip deflection error", module.results.tip_deflection_error],
+                          ].map(([label,value]) => (
+                            <div key={label} style={{
+                              background:"#0b1728",
+                              border:"1px solid #263b56",
+                              borderRadius:9,
+                              padding:10
+                            }}>
+                              <div style={{fontSize:10,color:"#9db2cd",marginBottom:5}}>{label}</div>
+                              <strong style={{fontSize:15,color:"#43e4b3"}}>
+                                {Number.isFinite(Number(value)) ? Number(value).toExponential(3) : "N/A"}
+                              </strong>
+                            </div>
+                          ))}
+                          <div style={{fontSize:11,color:"#9db2cd",gridColumn:"1/-1"}}>
+                            Training time: {Number.isFinite(Number(module.results.train_seconds))
+                              ? `${module.results.train_seconds} seconds`
+                              : "N/A"}
+                            {module.results.quick_mode === false ? " · Full training mode" : ""}
+                          </div>
+                        </div>
+                      )}
+                      {module.id === "core_burgers" && module.results && (
+                        <div style={{
+                          display:"grid",
+                          gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",
+                          gap:9,
+                          marginTop:12
+                        }}>
+                          {[
+                            ["Relative L2 Error", module.results.relative_l2_error],
+                            ["RMSE", module.results.rmse],
+                            ["Max Absolute Error", module.results.max_abs_error]
+                          ].map(([label,value]) => (
+                            <div key={label} style={{
+                              background:"#0b1728",
+                              border:"1px solid #263b56",
+                              borderRadius:9,
+                              padding:10
+                            }}>
+                              <div style={{fontSize:10,color:"#9db2cd",marginBottom:5}}>{label}</div>
+                              <strong style={{fontSize:15,color:"#43e4b3"}}>
+                                {Number.isFinite(Number(value)) ? Number(value).toFixed(6) : "N/A"}
+                              </strong>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       {module.message && (
                         <p style={{fontSize:12,color:"#aabbd0"}}>
                           {module.message}
@@ -1477,6 +1537,172 @@ function TeamIntegrationPage() {
               );
             })}
           </div>
+
+
+
+          {core?.status === "available" && core.results && (
+            <>
+              <h2 style={{margin:"30px 0 14px"}}>
+                Module 1 · Core PINN (Burgers) Evaluation
+              </h2>
+              <div style={panel}>
+                <div style={{
+                  display:"flex",
+                  justifyContent:"space-between",
+                  alignItems:"flex-start",
+                  flexWrap:"wrap",
+                  gap:12,
+                  marginBottom:16
+                }}>
+                  <div>
+                    <h3 style={{margin:"0 0 6px"}}>Burgers equation validation</h3>
+                    <p style={{color:"#9db2cd",fontSize:12,margin:0}}>
+                      PINN prediction compared with the analytical reference solution.
+                    </p>
+                  </div>
+                  <span style={{color:"#43e4b3",fontWeight:800}}>Evaluation results</span>
+                </div>
+                <div className="ti-grid">
+                  {[
+                    {label:"Relative L2 Error",value:core.results.relative_l2_error},
+                    {label:"RMSE",value:core.results.rmse},
+                    {label:"Maximum Absolute Error",value:core.results.max_abs_error}
+                  ].map(metric => (
+                    <div className="ti-metric" key={metric.label}>
+                      <p style={{color:"#9db2cd",fontSize:12,margin:"0 0 8px"}}>{metric.label}</p>
+                      <strong style={{fontSize:25,color:"#43e4b3"}}>
+                        {Number.isFinite(Number(metric.value)) ? Number(metric.value).toFixed(6) : "N/A"}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+                <div style={{...panel,marginTop:16,background:"#0b1728"}}>
+                  <h3 style={{margin:"0 0 12px"}}>Validation information</h3>
+                  <div className="ti-grid">
+                    <div>
+                      <p style={{color:"#9db2cd",fontSize:12,margin:"0 0 5px"}}>Viscosity (ν)</p>
+                      <strong>{Number.isFinite(Number(core.results.viscosity_nu)) ? Number(core.results.viscosity_nu).toFixed(8) : "Not supplied"}</strong>
+                    </div>
+                    <div>
+                      <p style={{color:"#9db2cd",fontSize:12,margin:"0 0 5px"}}>Grid shape</p>
+                      <strong>{Array.isArray(core.results.grid_shape) ? core.results.grid_shape.join(" × ") : "Not supplied"}</strong>
+                    </div>
+                  </div>
+                </div>
+                <p style={{color:"#8ea5c1",fontSize:11,marginTop:12,overflowWrap:"anywhere"}}>
+                  Source: {core.source || "Module 1 evaluation JSON"}. Lower error values indicate closer agreement with the reference solution.
+                </p>
+              </div>
+            </>
+          )}
+
+          {beam?.status === "available" && beam.results && (
+            <>
+              <h2 style={{margin:"30px 0 14px"}}>
+                Module 2 · Wing-Spar Beam Evaluation
+              </h2>
+              <div style={panel}>
+                <div style={{
+                  display:"flex",
+                  justifyContent:"space-between",
+                  alignItems:"center",
+                  gap:12,
+                  flexWrap:"wrap",
+                  marginBottom:16
+                }}>
+                  <div>
+                    <h3 style={{margin:"0 0 6px"}}>Forward model evaluation</h3>
+                    <p style={{color:"#9db2cd",fontSize:12,margin:0}}>
+                      Actual evaluation metrics supplied by the Wing-Spar Beam module.
+                    </p>
+                  </div>
+                  <span style={{color:"#43e4b3",fontWeight:800}}>Evaluation results</span>
+                </div>
+
+                <div className="ti-grid">
+                  {[
+                    {
+                      label:"Relative L2 deflection error",
+                      value:beam.results.rel_L2_deflection
+                    },
+                    {
+                      label:"Relative L2 moment error",
+                      value:beam.results.rel_L2_moment
+                    },
+                    {
+                      label:"Tip deflection error",
+                      value:beam.results.tip_deflection_error
+                    }
+                  ].map(metric => (
+                    <div key={metric.label} className="ti-metric">
+                      <p style={{color:"#9db2cd",fontSize:12,margin:"0 0 8px"}}>
+                        {metric.label}
+                      </p>
+                      <strong style={{fontSize:25,color:"#43e4b3"}}>
+                        {Number.isFinite(Number(metric.value))
+                          ? Number(metric.value).toExponential(6)
+                          : "N/A"}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{...panel,marginTop:16,background:"#0b1728"}}>
+                  <h3 style={{margin:"0 0 12px"}}>Training information</h3>
+                  <div className="ti-grid">
+                    <div>
+                      <p style={{color:"#9db2cd",fontSize:12,margin:"0 0 5px"}}>Training time</p>
+                      <strong>
+                        {Number.isFinite(Number(beam.results.train_seconds))
+                          ? `${beam.results.train_seconds} seconds`
+                          : "Not supplied"}
+                      </strong>
+                    </div>
+                    <div>
+                      <p style={{color:"#9db2cd",fontSize:12,margin:"0 0 5px"}}>Training mode</p>
+                      <strong>
+                        {beam.results.quick_mode === false
+                          ? "Full training"
+                          : beam.results.quick_mode === true
+                            ? "Quick mode"
+                            : "Not supplied"}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                <h3 style={{margin:"22px 0 10px"}}>Evaluation summary</h3>
+                <div style={{overflowX:"auto"}}>
+                  <table className="ti-table">
+                    <thead>
+                      <tr>
+                        <th>Metric</th>
+                        <th>Actual result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td>Relative L2 deflection error</td>
+                        <td>{Number(beam.results.rel_L2_deflection).toExponential(6)}</td>
+                      </tr>
+                      <tr>
+                        <td>Relative L2 moment error</td>
+                        <td>{Number(beam.results.rel_L2_moment).toExponential(6)}</td>
+                      </tr>
+                      <tr>
+                        <td>Tip deflection error</td>
+                        <td>{Number(beam.results.tip_deflection_error).toExponential(6)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p style={{color:"#8ea5c1",fontSize:11,marginTop:12}}>
+                  Source: {beam.source || "Wing-Spar Beam evaluation JSON"}.
+                  Values are reported module evaluation outputs.
+                </p>
+              </div>
+            </>
+          )}
 
           {fluid?.status === "available" && (
             <>

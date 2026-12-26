@@ -1,0 +1,160 @@
+{
+  "project": "AeroTwin",
+  "team": "Group 38",
+  "source": "Module 4 projectData.json supplied by Module 4 owner",
+  "modules": {
+    "core_burgers": {
+      "module": "Module 1 - Core PINN / 1D Burgers",
+      "status": "awaiting_runtime_metrics",
+      "metrics_file_expected": "outputs/burgers/burgers_metrics.json",
+      "metric_fields": [
+        "relative_l2_error",
+        "rmse",
+        "max_abs_error"
+      ],
+      "note": "Metrics are produced by Sufia's visualize_burgers.py after training/evaluation."
+    },
+    "wing_spar_beam": {
+      "module": "Module 2 - Wing-Spar Beam",
+      "status": "awaiting_runtime_metrics",
+      "metrics_file_expected": "results/beam/forward_results.json",
+      "metric_fields": [
+        "rel_L2_deflection",
+        "rel_L2_moment",
+        "tip_deflection_error"
+      ],
+      "note": "Forward PINN evaluation metrics; separate from inverse stiffness-identification metrics."
+    },
+    "fluid_flow": {
+      "module": "Module 4 - 2D Cylinder Wake",
+      "status": "benchmark_summary_available",
+      "dataset": {
+        "name": "cylinder_nektar_wake.mat",
+        "spatial_points": 5000,
+        "time_snapshots": 200,
+        "total_points": 1000000,
+        "reynolds_number": 100,
+        "domain": {
+          "x": [
+            1.0,
+            8.0
+          ],
+          "y": [
+            -2.0,
+            2.0
+          ],
+          "t": [
+            0.0,
+            19.9
+          ]
+        }
+      },
+      "training": {
+        "adam_epochs": 5000,
+        "adam_lowest_training_loss": 0.007234,
+        "lbfgs_final_full_dataset_loss": 0.002324
+      },
+      "mean_relative_l2_errors": {
+        "adam": {
+          "u": 0.0651,
+          "v": 0.3094,
+          "pressure_centered": 0.3532
+        },
+        "lbfgs": {
+          "u": 0.0395,
+          "v": 0.1457,
+          "pressure_centered": 0.2499
+        }
+      },
+      "snapshot_metrics": [
+        {
+          "index": 0,
+          "time": 0.0,
+          "adam": {
+            "u": 0.0938,
+            "v": 0.6709,
+            "pressure": 0.5894
+          },
+          "lbfgs": {
+            "u": 0.0742,
+            "v": 0.337,
+            "pressure": 0.4982
+          }
+        },
+        {
+          "index": 50,
+          "time": 5.0,
+          "adam": {
+            "u": 0.051,
+            "v": 0.1573,
+            "pressure": 0.2858
+          },
+          "lbfgs": {
+            "u": 0.0258,
+            "v": 0.082,
+            "pressure": 0.1488
+          }
+        },
+        {
+          "index": 100,
+          "time": 10.0,
+          "adam": {
+            "u": 0.0398,
+            "v": 0.1839,
+            "pressure": 0.2179
+          },
+          "lbfgs": {
+            "u": 0.0277,
+            "v": 0.0777,
+            "pressure": 0.1773
+          }
+        },
+        {
+          "index": 150,
+          "time": 15.0,
+          "adam": {
+            "u": 0.049,
+            "v": 0.1927,
+            "pressure": 0.2556
+          },
+          "lbfgs": {
+            "u": 0.0248,
+            "v": 0.0773,
+            "pressure": 0.1569
+          }
+        },
+        {
+          "index": 199,
+          "time": 19.9,
+          "adam": {
+            "u": 0.0918,
+            "v": 0.3422,
+            "pressure": 0.4172
+          },
+          "lbfgs": {
+            "u": 0.045,
+            "v": 0.1544,
+            "pressure": 0.2684
+          }
+        }
+      ],
+      "tests": {
+        "passed": 21,
+        "failed": 0
+      },
+      "limitations": [
+        "Downstream wake reconstruction PINN using sparse velocity observations; not a forward cylinder CFD solver.",
+        "Boundary-condition and initial-condition loss weights are zero.",
+        "Pressure is mean-centered per snapshot because pressure is defined up to an additive constant."
+      ],
+      "artifact_paths": [
+        "results/wake_snapshot_0_comparison.png",
+        "results/wake_snapshot_50_comparison.png",
+        "results/wake_snapshot_100_comparison.png",
+        "results/wake_snapshot_150_comparison.png",
+        "results/wake_snapshot_199_comparison.png",
+        "results/temporal_probes.png"
+      ]
+    }
+  }
+}
