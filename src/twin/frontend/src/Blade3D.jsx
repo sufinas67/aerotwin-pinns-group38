@@ -1,23 +1,107 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import Plotly from "plotly.js-dist-min";
+import React, { useEffect, useMemo, useState } from "react";
 
 const API_BASE = "http://127.0.0.1:8000";
-const VIEW_CAMERAS = {
-  Iso: { eye: { x: 1.7, y: 1.7, z: 1.25 } },
-  Top: { eye: { x: 0.05, y: 0.05, z: 2.8 } },
-  Side: { eye: { x: 2.8, y: 0.05, z: 0.15 } },
-};
+
+const ROTOR_BLADE_COUNT = 24;
+const TIMES = Array.from({ length: 21 }, (_, i) => i * 0.5); // 0 to 10 s
+const HIGHLIGHTED_BLADE = 6; // Which blade shows the PINN map.
+const BLADE_PATH = "M-9 -52C-30 -95 -22 -140 6 -168L30 -163C8 -128 6 -92 12 -52Z";
+const COLOR_STOPS = [
+  [0, [30, 64, 175]], [0.25, [6, 182, 212]], [0.5, [52, 211, 153]],
+  [0.7, [250, 204, 21]], [0.85, [249, 115, 22]], [1, [220, 38, 38]],
+];
+
+function temperatureColor(value) {
+  const next = Math.max(1, COLOR_STOPS.findIndex(([at]) => at >= value));
+  const [a, from] = COLOR_STOPS[next - 1];
+  const [b, to] = COLOR_STOPS[next];
+  const t = Math.min(1, Math.max(0, (value - a) / (b - a)));
+  return `rgb(${from.map((c, i) => Math.round(c + (to[i] - c) * t)).join(",")})`;
+}
+
+// Average temperature in thin slices from blade root (lowest z) to tip.
+function spanProfile(vertices, temperatures, min, max, slices = 40) {
+  const z = vertices.map((point) => point[2]);
+  const zMin = Math.min(...z);
+  const span = Math.max(...z) - zMin || 1;
+  const sums = Array(slices).fill(0);
+  const counts = Array(slices).fill(0);
+  z.forEach((value, index) => {
+    const slice = Math.min(slices - 1, Math.floor(((value - zMin) / span) * slices));
+    sums[slice] += temperatures[index];
+    counts[slice] += 1;
+  });
+  const range = max - min || 1;
+  return sums
+    .map((sum, i) => counts[i] && {
+      offset: (i + 0.5) / slices,
+      color: temperatureColor((sum / counts[i] - min) / range),
+    })
+    .filter(Boolean);
+}
+
+function Rotor({ profile, time, peak }) {
+  return (
+    <svg viewBox="-220 -200 440 400" role="img"
+      aria-label={`Turbine rotor. Highlighted blade shows predicted temperature, peak ${peak} degrees Celsius`}
+      style={{ display: "block", width: "100%", maxHeight: 440 }}>
+      <style>{`
+        .rotor-spin { animation: rotor-spin 40s linear infinite; }
+        @keyframes rotor-spin { to { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: reduce) { .rotor-spin { animation: none; } }
+      `}</style>
+      <defs>
+        <linearGradient id="rotor-cool" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0" stopColor="#67e8f9" />
+          <stop offset="1" stopColor="#14306b" />
+        </linearGradient>
+        <linearGradient id="rotor-heat" gradientUnits="userSpaceOnUse" x1="0" y1="-52" x2="0" y2="-168">
+          {profile.map((stop) => (
+            <stop key={stop.offset} offset={stop.offset} stopColor={stop.color} />
+          ))}
+        </linearGradient>
+      </defs>
+      <circle r="188" fill="none" stroke="#22d3ee" strokeWidth="8" strokeDasharray="2 10" opacity="0.45" />
+      <circle r="177" fill="none" stroke="#22d3ee" opacity="0.6" />
+      <g className="rotor-spin">
+        {Array.from({ length: ROTOR_BLADE_COUNT }, (_, i) => (
+          <path key={i} d={BLADE_PATH}
+            transform={`rotate(${(i * 360) / ROTOR_BLADE_COUNT})`}
+            fill={i === HIGHLIGHTED_BLADE ? "url(#rotor-heat)" : "url(#rotor-cool)"}
+            stroke="#67e8f9" strokeWidth={i === HIGHLIGHTED_BLADE ? 2 : 0.6} />
+        ))}
+      </g>
+      <circle r="56" fill="#0b1426" stroke="#22d3ee" strokeWidth="3" />
+      <circle r="36" fill="none" stroke="#67e8f9" strokeDasharray="14 6" />
+      <circle r="12" fill="#22d3ee" />
+      <g fill="#93a7c4" fontSize="12" fontFamily="monospace">
+        <text x="-215" y="-182">ROTOR VIEW</text>
+        <text x="138" y="-182">{ROTOR_BLADE_COUNT} BLADES</text>
+        <text x="-215" y="192">t = {time} s</text>
+        <text x="112" y="192" fill="#fb7185">PEAK {peak} °C</text>
+      </g>
+    </svg>
+  );
+}
 
 export default function Blade3D() {
-  const plot = useRef(null);
   const [mesh, setMesh] = useState(null);
   const [error, setError] = useState("");
   const [predictionError, setPredictionError] = useState("");
-  const [temperatures, setTemperatures] = useState([]);
-  const [time, setTime] = useState(5.5);
+  const [frames, setFrames] = useState([]); // One temperature list per time step.
+  const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [view, setView] = useState("Iso");
-  const [loadingPrediction, setLoadingPrediction] = useState(false);
+  const time = TIMES[step];
+  const ready = frames.length === TIMES.length;
+  const temperatures = ready ? frames[step] : [];
+
+  useEffect(() => {
+    if (!playing || !ready) return undefined;
+    const timer = window.setInterval(() => {
+      setStep((current) => (current + 1) % TIMES.length);
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [playing, ready]);
 
   useEffect(() => {
     let cancelled = false;
@@ -33,35 +117,36 @@ export default function Blade3D() {
     return () => { cancelled = true; };
   }, []);
 
-  // Request actual trained PINN predictions for every mesh vertex at selected time.
+  // Load trained PINN predictions for every vertex at every time step, once.
   useEffect(() => {
     if (!mesh?.vertices?.length) return undefined;
     let cancelled = false;
-    setLoadingPrediction(true);
+    setFrames([]);
     setPredictionError("");
-    const points = mesh.vertices.map(([x, y, z]) => [x, y, z, time]);
-    fetch(`${API_BASE}/api/pinn/predict`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ points }),
-    })
-      .then(async (response) => {
+    async function load() {
+      const loaded = [];
+      for (const t of TIMES) {
+        const points = mesh.vertices.map(([x, y, z]) => [x, y, z, t]);
+        const response = await fetch(`${API_BASE}/api/pinn/predict`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ points }),
+        });
         const body = await response.json();
         if (!response.ok) throw new Error(body.detail || "PINN prediction request failed");
-        return body;
-      })
-      .then((body) => {
-        if (!cancelled) setTemperatures(body.predictions_c || []);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setTemperatures([]);
-          setPredictionError(`${err.message}. Train the model with python train_pinn.py.`);
+        if (body.predictions_c?.length !== mesh.vertices.length) {
+          throw new Error("PINN returned an incomplete prediction");
         }
-      })
-      .finally(() => { if (!cancelled) setLoadingPrediction(false); });
+        if (cancelled) return;
+        loaded.push(body.predictions_c);
+      }
+      setFrames(loaded);
+    }
+    load().catch((err) => {
+      if (!cancelled) setPredictionError(`${err.message}. Check the backend and trained model.`);
+    });
     return () => { cancelled = true; };
-  }, [mesh, time]);
+  }, [mesh]);
 
   const temperatureStats = useMemo(() => {
     if (!temperatures.length || temperatures.length !== mesh?.vertices?.length) return null;
@@ -71,96 +156,79 @@ export default function Blade3D() {
     return { max: max.toFixed(1), min: min.toFixed(1), average: average.toFixed(1) };
   }, [mesh, temperatures]);
 
-  useEffect(() => {
-    if (!playing) return undefined;
-    const timer = window.setInterval(() => {
-      setTime((current) => current >= 10 ? 0 : Math.min(10, current + 0.25));
-    }, 250);
-    return () => window.clearInterval(timer);
-  }, [playing]);
 
-  useEffect(() => {
-    if (!mesh || !plot.current || temperatures.length !== mesh.vertices.length) return;
-    const column = (rows, index) => rows.map((row) => row[index]);
-    const camera = VIEW_CAMERAS[view];
-    const min = Math.min(...temperatures);
-    const max = Math.max(...temperatures);
-    Plotly.react(
-      plot.current,
-      [{
-        type: "mesh3d",
-        x: column(mesh.vertices, 0), y: column(mesh.vertices, 1), z: column(mesh.vertices, 2),
-        i: column(mesh.faces, 0), j: column(mesh.faces, 1), k: column(mesh.faces, 2),
-        intensity: temperatures, intensitymode: "vertex",
-        colorscale: [[0,"#1e40af"],[0.25,"#06b6d4"],[0.5,"#34d399"],[0.7,"#facc15"],[0.85,"#f97316"],[1,"#dc2626"]],
-        cmin: min, cmax: max === min ? min + 1 : max,
-        colorbar: { title: { text: "°C", font: { color: "#aebbd0", size: 11 } }, tickfont: { color: "#aebbd0", size: 10 }, thickness: 12, len: 0.78, outlinewidth: 0 },
-        flatshading: false,
-        lighting: { ambient: 0.55, diffuse: 0.8, specular: 0.25, roughness: 0.65, fresnel: 0.15 },
-        lightposition: { x: 100, y: 200, z: 300 },
-        hovertemplate: "x: %{x:.3f}<br>y: %{y:.3f}<br>z: %{z:.3f}<br>PINN temperature: %{intensity:.1f} °C<extra></extra>",
-        name: "PINN temperature prediction",
-      }],
-      {
-        autosize: true, height: 385, margin: { l: 0, r: 8, t: 4, b: 0 },
-        paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
-        font: { color: "#aebbd0", family: "Inter, sans-serif" }, showlegend: false,
-        scene: {
-          bgcolor: "rgba(0,0,0,0)", aspectmode: "data",
-          camera: { ...camera, up: { x: 0, y: 0, z: 1 } },
-          xaxis: { title: "", color: "#75849c", gridcolor: "#26354b", zerolinecolor: "#26354b", showbackground: false },
-          yaxis: { title: "", color: "#75849c", gridcolor: "#26354b", zerolinecolor: "#26354b", showbackground: false },
-          zaxis: { title: "", color: "#75849c", gridcolor: "#26354b", zerolinecolor: "#26354b", showbackground: false },
-        },
-        uirevision: "aerotwin-blade-camera",
-      },
-      { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso3d","select3d","toImage"] }
-    );
-  }, [mesh, temperatures, view]);
+  // Same colour scale for all times, so heating and cooling are visible.
+  const limits = useMemo(() => {
+    const all = frames.flat();
+    return all.length
+      ? [all.reduce((a, b) => Math.min(a, b)), all.reduce((a, b) => Math.max(a, b))]
+      : [0, 1];
+  }, [frames]);
 
-  useEffect(() => {
-    const node = plot.current;
-    const resize = () => { if (node) Plotly.Plots.resize(node); };
-    window.addEventListener("resize", resize);
-    return () => { window.removeEventListener("resize", resize); if (node) Plotly.purge(node); };
-  }, []);
+  const profile = useMemo(() => {
+    if (!temperatureStats) return [];
+    return spanProfile(mesh.vertices, temperatures, ...limits);
+  }, [mesh, temperatures, temperatureStats, limits]);
 
   return (
-    <section className="blade-widget">
+    <section className="blade-widget blade-rotor-only">
       <div className="blade-widget-heading">
         <div>
-          <h2>Turbine blade PINN heatmap</h2>
-          <p>Trained model temperature prediction · {mesh?.vertices?.length?.toLocaleString?.() || "—"} mesh vertices</p>
-        </div>
-        <div className="blade-view-switch" aria-label="Turbine camera view">
-          {Object.keys(VIEW_CAMERAS).map((name) => (
-            <button key={name} className={view === name ? "active" : ""} onClick={() => setView(name)}>{name}</button>
-          ))}
+          <h2>24-blade turbine rotor · temperature map</h2>
+          <p>Highlighted blade shows the PINN temperature from root to tip</p>
         </div>
       </div>
-      {error ? <div className="blade-empty-state"><span>3D mesh unavailable</span><p>{error}</p></div>
-      : !mesh ? <div className="blade-empty-state"><span className="loading-pulse" /> Loading turbine mesh…</div>
-      : predictionError ? <div className="blade-empty-state"><span>PINN predictions unavailable</span><p>{predictionError}</p></div>
-      : loadingPrediction || temperatures.length !== mesh.vertices.length
-        ? <div className="blade-empty-state"><span className="loading-pulse" /> Requesting trained PINN predictions…</div>
-        : <>
-          <div className="blade-plot-wrap">
-            <div ref={plot} className="blade-plot" />
-            {temperatureStats && <div className="blade-hotspot"><span className="hotspot-ring" /><span>Peak temperature {temperatureStats.max} °C</span></div>}
+
+      {error ? (
+        <div className="blade-empty-state">
+          <span>3D mesh unavailable</span>
+          <p>{error}</p>
+        </div>
+      ) : !mesh ? (
+        <div className="blade-empty-state">
+          <span className="loading-pulse" /> Loading turbine rotor…
+        </div>
+      ) : predictionError ? (
+        <div className="blade-empty-state">
+          <span>PINN predictions unavailable</span>
+          <p>{predictionError}</p>
+        </div>
+      ) : !ready ? (
+        <div className="blade-empty-state">
+          <span className="loading-pulse" /> Loading PINN temperature map…
+        </div>
+      ) : (
+        <>
+          {temperatureStats && (
+            <Rotor profile={profile} time={time.toFixed(1)} peak={temperatureStats.max} />
+          )}
+          <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "8px 0" }}>
+            <button type="button" onClick={() => setPlaying((on) => !on)}
+              style={{ minWidth: 84, padding: "8px 16px", borderRadius: 8, border: "1px solid #22d3ee",
+                background: playing ? "#22d3ee" : "#12304a", color: playing ? "#06121f" : "#a5f3fc",
+                font: "inherit", fontSize: 14, fontWeight: 600, cursor: "pointer" }}>
+              {playing ? "Pause" : "Play"}
+            </button>
+            <input type="range" min="0" max={TIMES.length - 1} step="1" value={step}
+              aria-label="Simulation time" aria-valuetext={`${time.toFixed(1)} seconds`}
+              onChange={(event) => { setPlaying(false); setStep(Number(event.target.value)); }}
+              style={{ flex: 1, minWidth: 0, accentColor: "#22d3ee", cursor: "pointer" }} />
+            <span style={{ minWidth: 64, textAlign: "right", fontSize: 14, color: "#93a7c4", fontVariantNumeric: "tabular-nums" }}>t = {time.toFixed(1)} s</span>
           </div>
-          <div className="blade-timeline">
-            <button className="blade-play-button" onClick={() => setPlaying((value) => !value)} aria-label={playing ? "Pause simulation" : "Play simulation"}>{playing ? "Ⅱ" : "▶"}</button>
-            <label htmlFor="blade-time">Time</label>
-            <input id="blade-time" type="range" min="0" max="10" step="0.1" value={time} onChange={(event) => setTime(Number(event.target.value))}/>
-            <strong>t = {time.toFixed(1)} s</strong>
-          </div>
-          <div className="blade-stats-strip">
-            <div><span>Maximum</span><strong className="blade-stat-hot">{temperatureStats?.max} °C</strong></div>
-            <div><span>Minimum</span><strong>{temperatureStats?.min} °C</strong></div>
-            <div><span>Average</span><strong>{temperatureStats?.average} °C</strong></div>
-            <div><span>Data source</span><strong className="blade-demo-label">Trained PINN</strong></div>
-          </div>
-        </>}
+          {temperatureStats && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10, marginTop: 12 }}>
+              {[["Minimum", temperatureStats.min, "#60a5fa"],
+                ["Average", temperatureStats.average, "#22d3ee"],
+                ["Maximum", temperatureStats.max, "#fb7185"]].map(([label, value, color]) => (
+                <div key={label} style={{ padding: "10px 12px", borderRadius: 10, background: "#0b1426", border: "1px solid #1e4e6e" }}>
+                  <div style={{ fontSize: 12, color: "#93a7c4" }}>{label}</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color }}>{value} °C</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
     </section>
   );
 }
