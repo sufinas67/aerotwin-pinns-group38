@@ -33,6 +33,7 @@ from src.fluid_flow.train import (
     compute_chunked_full_batch_loss,
     train_pinn,
 )
+from src.fluid_flow.vorticity import compute_pinn_vorticity, compute_vorticity_from_points
 
 
 def _write_synthetic_wake_mat(path: Path, n_spatial: int = 25, n_time: int = 6) -> None:
@@ -496,3 +497,67 @@ def test_training_sampler_raises_if_insufficient_eligible_points(tmp_path: Path)
         sample_training_points(
             ds, 16, device=torch.device("cpu"), seed=42, excluded_time_indices=(0,)
         )
+
+
+def test_vorticity_solid_body_rotation_grid_and_pinn() -> None:
+    """u = -Omega*y, v = Omega*x => omega_z = 2*Omega everywhere (even with shuffled points)."""
+    omega = 1.75
+    xs = np.linspace(1.0, 5.0, 15)
+    ys = np.linspace(-2.0, 2.0, 11)
+    gx, gy = np.meshgrid(xs, ys)
+    x_flat = gx.ravel()
+    y_flat = gy.ravel()
+    # Shuffle point ordering to verify coordinate sorting
+    perm = np.random.default_rng(11).permutation(x_flat.size)
+    x_shuf, y_shuf = x_flat[perm], y_flat[perm]
+    u_shuf = -omega * y_shuf
+    v_shuf = omega * x_shuf
+
+    ux, uy, oz_grid = compute_vorticity_from_points(x_shuf, y_shuf, u_shuf, v_shuf)
+    assert oz_grid.shape == (len(uy), len(ux))
+    assert np.allclose(oz_grid, 2.0 * omega, atol=1e-10)
+
+    class _SolidRotation(torch.nn.Module):
+        formulation = "primitive"
+
+        def forward(self, x: torch.Tensor, y: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
+            return torch.cat([-omega * y, omega * x, torch.zeros_like(x)], dim=1)
+
+    xt = torch.tensor(x_shuf[:20], dtype=torch.float64).view(-1, 1).requires_grad_(True)
+    yt = torch.tensor(y_shuf[:20], dtype=torch.float64).view(-1, 1).requires_grad_(True)
+    tt = torch.zeros_like(xt, requires_grad=True)
+    oz_pinn = compute_pinn_vorticity(_SolidRotation(), xt, yt, tt)  # type: ignore[arg-type]
+    assert np.allclose(oz_pinn, 2.0 * omega, atol=1e-12)
+
+
+def test_vorticity_analytical_taylor_green_and_irrotational() -> None:
+    """Validate spatially varying Taylor-Green vorticity and zero vorticity for potential flow."""
+    xs = np.linspace(0.2, 2.6, 25)
+    ys = np.linspace(0.3, 2.5, 25)
+    gx, gy = np.meshgrid(xs, ys)
+    u = -np.cos(gx.ravel()) * np.sin(gy.ravel())
+    v = np.sin(gx.ravel()) * np.cos(gy.ravel())
+    expected_oz = 2.0 * np.cos(gx) * np.cos(gy)
+
+    _, _, oz_tg = compute_vorticity_from_points(gx.ravel(), gy.ravel(), u, v)
+    # Interior points avoid 2nd-order boundary finite-difference error
+    assert np.allclose(oz_tg[1:-1, 1:-1], expected_oz[1:-1, 1:-1], atol=3e-3)
+
+    # Irrotational stagnation flow u = x, v = -y => omega_z = 0
+    _, _, oz_pot = compute_vorticity_from_points(gx.ravel(), gy.ravel(), gx.ravel(), -gy.ravel())
+    assert np.allclose(oz_pot, 0.0, atol=1e-12)
+
+
+def test_vorticity_non_cartesian_scattered_points() -> None:
+    """Verify vorticity computation falls back cleanly on non-Cartesian scattered points."""
+    rng = np.random.default_rng(7)
+    x = rng.uniform(1.0, 5.0, size=300)
+    y = rng.uniform(-2.0, 2.0, size=300)
+    omega = 0.8
+    u = -omega * y
+    v = omega * x
+
+    _, _, oz_grid = compute_vorticity_from_points(x, y, u, v, grid_nx=20, grid_ny=16)
+    valid = np.isfinite(oz_grid)
+    assert valid.any()
+    assert np.allclose(oz_grid[valid], 2.0 * omega, atol=1e-10)

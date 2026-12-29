@@ -1,9 +1,10 @@
-import { BarChart3, BookOpen, Cpu, Gauge, LayoutDashboard, Waves } from "lucide-react";
+import { Activity, BarChart3, BookOpen, Cpu, Gauge, LayoutDashboard, Waves } from "lucide-react";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "velocity", label: "Velocity", icon: Waves },
   { id: "pressure", label: "Pressure", icon: Gauge },
+  { id: "wake-dynamics", label: "Wake Dynamics", icon: Activity },
   { id: "training", label: "Training", icon: Cpu },
   { id: "evaluation", label: "Evaluation", icon: BarChart3 },
   { id: "insights", label: "Insights", icon: BookOpen },

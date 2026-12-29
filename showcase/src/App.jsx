@@ -5,6 +5,7 @@ import projectData from "./data/projectData.json";
 import Overview from "./pages/Overview";
 import Velocity from "./pages/Velocity";
 import Pressure from "./pages/Pressure";
+import WakeDynamics from "./pages/WakeDynamics";
 import Training from "./pages/Training";
 import Evaluation from "./pages/Evaluation";
 import Insights from "./pages/Insights";
@@ -13,6 +14,7 @@ const PAGE_MAP = {
   overview: Overview,
   velocity: Velocity,
   pressure: Pressure,
+  "wake-dynamics": WakeDynamics,
   training: Training,
   evaluation: Evaluation,
   insights: Insights,

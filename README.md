@@ -56,11 +56,11 @@ Tested on `NVIDIA GeForce RTX 4050 Laptop GPU` (6 GB VRAM), PyTorch `2.11.0+cu12
 | Mean `rel_l2_p_centered` (5 reserved snapshots) | `0.3532` (`35.32%`) | `0.2499` (`24.99%`) |
 
 - **Machine-Readable Metrics:** `results/fluid_flow/fluid_flow_metrics.json`
-- **Automated Tests (`tests/test_fluid_flow.py`):** **21 passed** (including steady Poiseuille and unsteady 2D Taylor–Green vortex checks, uneven-chunk gradient equivalence, RNG save/restore, checkpoint/resume, and zero-overlap split tests).
+- **Automated Tests (`tests/test_fluid_flow.py`):** **24 passed** (including steady Poiseuille, unsteady 2D Taylor–Green vortex, 2D vorticity `ω_z = ∂v/∂x − ∂u/∂y` grid/PINN/scattered checks, uneven-chunk gradient equivalence, RNG save/restore, checkpoint/resume, and zero-overlap split tests).
 - **Detailed Docs:** `docs/module4_training_results.md`, `docs/module4_code_walkthrough.md`, `docs/module4_review_cheatsheet.md`
 
 ### 9. Visualizations and React Dashboard
-- **Showcase App (`showcase/`):** Standalone React + Vite + Tailwind CSS + Plotly.js + Lucide React dashboard with 6 top-navigation tabs (`Overview`, `Velocity`, `Pressure`, `Training`, `Evaluation`, `Insights`), snapshot selectors (`0, 50, 100, 150, 199`), fullscreen plot previews, and verified plots in `showcase/public/results/`.
+- **Showcase App (`showcase/`):** Standalone React + Vite + Tailwind CSS + Plotly.js + Lucide React dashboard with 7 top-navigation tabs (`Overview`, `Velocity`, `Pressure`, `Wake Dynamics`, `Training`, `Evaluation`, `Insights`), snapshot selectors (`0, 50, 100, 150, 199`), interactive vorticity heatmaps (`src/fluid_flow/vorticity.py` → `showcase/src/data/vorticityData.json`), fullscreen plot previews, and verified plots in `showcase/public/results/`.
 
 ### 10. PDF and CSV Export Features
 - **PDF Report (`showcase/src/utils/exportReportPdf.js`):** **Download Project Report** button on `Overview` generates `AeroTwin_Module4_FluidFlow_Report.pdf` directly in the browser with `jsPDF` and `jspdf-autotable` (metrics, equations, tables, page numbers, and embedded plots).
@@ -68,7 +68,7 @@ Tested on `NVIDIA GeForce RTX 4050 Laptop GPU` (6 GB VRAM), PyTorch `2.11.0+cu12
 
 ### 11. How to Run Module 4
 ```powershell
-# Run all 21 Module 4 tests
+# Run all 24 Module 4 tests
 .\.venv\Scripts\python.exe -m pytest -v tests/test_fluid_flow.py
 
 # Train Adam + chunked full-dataset L-BFGS
@@ -79,6 +79,9 @@ Tested on `NVIDIA GeForce RTX 4050 Laptop GPU` (6 GB VRAM), PyTorch `2.11.0+cu12
 
 # Evaluate a checkpoint on a reserved snapshot (e.g., 100)
 .\.venv\Scripts\python.exe -m src.fluid_flow.evaluate --config configs/fluid_flow.yaml --checkpoint checkpoints/fluid_flow/pinn_cylinder_lbfgs_finetuned.pt --snapshot 100
+
+# Regenerate Wake Dynamics & Vorticity Explorer data JSON
+.\.venv\Scripts\python.exe -m src.fluid_flow.vorticity
 
 # Launch the standalone React showcase dashboard
 cd showcase; npm run dev
