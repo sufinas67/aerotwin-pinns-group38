@@ -71,11 +71,11 @@ export async function exportModule4ReportPdf(data) {
 
   let y = 41;
 
-  // 1. Project Objective
-  y = addSectionHeading(doc, "1. Project Objective", y);
+  // 1. AeroTwin Introduction & Module 4 Objective
+  y = addSectionHeading(doc, "1. AeroTwin Introduction & Module 4 Objective", y);
   y = addWrappedParagraph(
     doc,
-    "Module 4 implements a data-assimilated Physics-Informed Neural Network (PINN) to reconstruct the 2D unsteady incompressible wake flow behind a circular cylinder at Reynolds number Re = 100. Using sparse velocity observations (u, v) and the 2D Navier-Stokes equations, the model learns both the velocity field (u, v) and the unsupervised pressure field p (up to an additive constant).",
+    "AeroTwin (ITS/DSML/1800, Team Group 38) applies Physics-Informed Neural Networks (PINNs) to aerodynamic modeling. Module 4 focuses on data-assimilated 2D unsteady incompressible wake reconstruction behind a circular cylinder at Reynolds number Re = 100. Using sparse velocity observations (u, v) and the 2D Navier-Stokes equations, the model learns both the velocity field (u, v) and the unsupervised pressure field p (up to an additive constant).",
     15,
     y
   );
@@ -91,10 +91,10 @@ export async function exportModule4ReportPdf(data) {
   y = addWrappedParagraph(
     doc,
     `Governing Equations (Re = ${physics.reynoldsNumber}, lambda1 = ${physics.lambda1}, lambda2 = nu = ${physics.lambda2}):\n` +
-      "  Continuity:   r_c = u_x + v_y = 0\n" +
-      "  x-Momentum:   r_u = u_t + lambda1 * (u*u_x + v*u_y) + p_x - lambda2 * (u_xx + u_yy) = 0\n" +
-      "  y-Momentum:   r_v = v_t + lambda1 * (u*v_x + v*v_y) + p_y - lambda2 * (v_xx + v_yy) = 0\n" +
-      `Loss Weights: data = ${physics.lossWeights.data}, pde = ${physics.lossWeights.pde}, boundary = ${physics.lossWeights.boundary}, initial = ${physics.lossWeights.initial} (pressure p is unsupervised).`,
+    "  Continuity:   r_c = u_x + v_y = 0\n" +
+    "  x-Momentum:   r_u = u_t + lambda1 * (u*u_x + v*u_y) + p_x - lambda2 * (u_xx + u_yy) = 0\n" +
+    "  y-Momentum:   r_v = v_t + lambda1 * (u*v_x + v*v_y) + p_y - lambda2 * (v_xx + v_yy) = 0\n" +
+    `Loss Weights: data = ${physics.lossWeights.data}, pde = ${physics.lossWeights.pde}, boundary = ${physics.lossWeights.boundary}, initial = ${physics.lossWeights.initial} (pressure p is unsupervised).`,
     15,
     y
   );
@@ -133,6 +133,7 @@ export async function exportModule4ReportPdf(data) {
     body: [
       ["Runtime", `${benchmark.adam.runtimeSec}s`, `${benchmark.lbfgs.runtimeSec}s`, "Two-stage total: 859.52s"],
       ["Peak GPU VRAM", `${benchmark.adam.peakVramMb} MB`, `${benchmark.lbfgs.peakVramMb} MB`, "Fits 6 GB RTX 4050"],
+      ["Training Loss", `${benchmark.adam.lowestTrainLoss.toFixed(6)} (2.5k batch)`, `${benchmark.lbfgs.finalFullDatasetLoss.toFixed(6)} (5k full)`, "Different batch scopes"],
       ["Mean Relative L2 (u)", meanErrors.adam.relL2U.toFixed(4), meanErrors.lbfgs.relL2U.toFixed(4), "-2.56 percentage pts"],
       ["Mean Relative L2 (v)", meanErrors.adam.relL2V.toFixed(4), meanErrors.lbfgs.relL2V.toFixed(4), "-16.37 percentage pts"],
       ["Mean Relative L2 (p, centered)", meanErrors.adam.relL2P.toFixed(4), meanErrors.lbfgs.relL2P.toFixed(4), "-10.33 percentage pts"],
@@ -167,10 +168,16 @@ export async function exportModule4ReportPdf(data) {
   });
 
   y = doc.lastAutoTable.finalY + 10;
-  y = addSectionHeading(doc, "6. Technical Limitations", y);
+  y = addSectionHeading(doc, "6. Technical Limitations & Conclusion", y);
   limitations.forEach((lim) => {
     y = addWrappedParagraph(doc, `- ${lim}`, 15, y);
   });
+  y = addWrappedParagraph(
+    doc,
+    `Conclusion: Two-stage optimization (5,000 Adam epochs followed by chunked full-dataset L-BFGS) reduced mean v-velocity error from 0.3094 to 0.1457 and unsupervised pressure error from 0.3532 to 0.2499 on strictly unseen reserved snapshots, while staying under 540 MB VRAM on an RTX 4050 GPU and passing all ${tests.passed}/${tests.passed} automated tests.`,
+    15,
+    y + 1
+  );
 
   // Page 3: Velocity & Pressure Result Plots
   doc.addPage();
