@@ -98,7 +98,13 @@ export default function Blade3D() {
   useEffect(() => {
     if (!playing || !ready) return undefined;
     const timer = window.setInterval(() => {
-      setStep((current) => (current + 1) % TIMES.length);
+      setStep((current) => {
+        if (current >= TIMES.length - 1) {
+          setPlaying(false);
+          return current;
+        }
+        return current + 1;
+      });
     }, 500);
     return () => window.clearInterval(timer);
   }, [playing, ready]);
@@ -202,17 +208,30 @@ export default function Blade3D() {
           {temperatureStats && (
             <Rotor profile={profile} time={time.toFixed(1)} peak={temperatureStats.max} />
           )}
-          <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "8px 0" }}>
-            <button type="button" onClick={() => setPlaying((on) => !on)}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "8px 0", flexWrap: "wrap" }}>
+            <button type="button" onClick={() => {
+              if (step >= TIMES.length - 1) setStep(0);
+              setPlaying((on) => !on);
+            }}
               style={{ minWidth: 84, padding: "8px 16px", borderRadius: 8, border: "1px solid #22d3ee",
                 background: playing ? "#22d3ee" : "#12304a", color: playing ? "#06121f" : "#a5f3fc",
                 font: "inherit", fontSize: 14, fontWeight: 600, cursor: "pointer" }}>
               {playing ? "Pause" : "Play"}
             </button>
-            <input type="range" min="0" max={TIMES.length - 1} step="1" value={step}
-              aria-label="Simulation time" aria-valuetext={`${time.toFixed(1)} seconds`}
-              onChange={(event) => { setPlaying(false); setStep(Number(event.target.value)); }}
-              style={{ flex: 1, minWidth: 0, accentColor: "#22d3ee", cursor: "pointer" }} />
+            <button type="button" onClick={() => { setPlaying(false); setStep(0); }}
+              style={{ padding: "8px 13px", borderRadius: 8, border: "1px solid #31506d",
+                background: "#0b1426", color: "#c5d5e8", font: "inherit", fontSize: 14, cursor: "pointer" }}>
+              Reset
+            </button>
+            <div style={{ flex: 1, minWidth: 120, display: "grid", gap: 4 }}>
+              <input type="range" min="0" max={TIMES.length - 1} step="1" value={step}
+                aria-label="Simulation time from 0 to 10 seconds" aria-valuetext={`${time.toFixed(1)} seconds`}
+                onChange={(event) => { setPlaying(false); setStep(Number(event.target.value)); }}
+                style={{ width: "100%", accentColor: "#22d3ee", cursor: "pointer" }} />
+              <div style={{ display: "flex", justifyContent: "space-between", color: "#93a7c4", fontSize: 11 }}>
+                <span>0 s</span><span>10 s</span>
+              </div>
+            </div>
             <span style={{ minWidth: 64, textAlign: "right", fontSize: 14, color: "#93a7c4", fontVariantNumeric: "tabular-nums" }}>t = {time.toFixed(1)} s</span>
           </div>
           {temperatureStats && (
