@@ -55,10 +55,26 @@ function Rotor({ profile, time, peak }) {
           <stop offset="0" stopColor="#67e8f9" />
           <stop offset="1" stopColor="#14306b" />
         </linearGradient>
-        <linearGradient id="rotor-heat" gradientUnits="userSpaceOnUse" x1="0" y1="-52" x2="0" y2="-168">
-          {profile.map((stop) => (
-            <stop key={stop.offset} offset={stop.offset} stopColor={stop.color} />
-          ))}
+        <linearGradient
+          id={`rotor-heat-${time}`}
+          gradientUnits="objectBoundingBox"
+          x1="0"
+          y1="1"
+          x2="0"
+          y2="0"
+        >
+          {profile.length > 0 ? profile.map((stop) => (
+            <stop
+              key={`${time}-${stop.offset}`}
+              offset={stop.offset}
+              stopColor={stop.color}
+            />
+          )) : (
+            <>
+              <stop offset="0" stopColor="#1e40af" />
+              <stop offset="1" stopColor="#dc2626" />
+            </>
+          )}
         </linearGradient>
       </defs>
       <circle r="188" fill="none" stroke="#22d3ee" strokeWidth="8" strokeDasharray="2 10" opacity="0.45" />
@@ -67,7 +83,7 @@ function Rotor({ profile, time, peak }) {
         {Array.from({ length: ROTOR_BLADE_COUNT }, (_, i) => (
           <path key={i} d={BLADE_PATH}
             transform={`rotate(${(i * 360) / ROTOR_BLADE_COUNT})`}
-            fill={i === HIGHLIGHTED_BLADE ? "url(#rotor-heat)" : "url(#rotor-cool)"}
+            fill={i === HIGHLIGHTED_BLADE ? `url(#rotor-heat-${time})` : "url(#rotor-cool)"}
             stroke="#67e8f9" strokeWidth={i === HIGHLIGHTED_BLADE ? 2 : 0.6} />
         ))}
       </g>
@@ -163,25 +179,20 @@ export default function Blade3D() {
   }, [mesh, temperatures]);
 
 
-  // Same colour scale for all times, so heating and cooling are visible.
-  const limits = useMemo(() => {
-    const all = frames.flat();
-    return all.length
-      ? [all.reduce((a, b) => Math.min(a, b)), all.reduce((a, b) => Math.max(a, b))]
-      : [0, 1];
-  }, [frames]);
-
+  // Use a fixed physical temperature scale so the blade colour changes
+  // as the absolute predicted temperature rises or falls between time steps.
+  // The model's configured ambient/root temperatures are approximately 300–800 °C.
   const profile = useMemo(() => {
-    if (!temperatureStats) return [];
-    return spanProfile(mesh.vertices, temperatures, ...limits);
-  }, [mesh, temperatures, temperatureStats, limits]);
+    if (!temperatureStats || !mesh?.vertices?.length) return [];
+    return spanProfile(mesh.vertices, temperatures, 300, 800);
+  }, [mesh, temperatures, temperatureStats]);
 
   return (
     <section className="blade-widget blade-rotor-only">
       <div className="blade-widget-heading">
         <div>
           <h2>24-blade turbine rotor · temperature map</h2>
-          <p>Highlighted blade shows the PINN temperature from root to tip</p>
+          <p>One highlighted blade shows the PINN temperature from root to tip; colour follows the 300–800 °C scale</p>
         </div>
       </div>
 
