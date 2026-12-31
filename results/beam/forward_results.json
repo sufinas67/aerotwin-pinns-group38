@@ -1,0 +1,7 @@
+{
+ "rel_L2_deflection": 0.00023901866231605776,
+ "rel_L2_moment": 0.0002445199930506804,
+ "tip_deflection_error": 0.00025673647330389475,
+ "train_seconds": 61,
+ "quick_mode": false
+}
