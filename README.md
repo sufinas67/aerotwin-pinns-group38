@@ -1,4 +1,4 @@
-﻿# "AeroTwin": Physics-Informed Neural Networks (PINNs)
+# "AeroTwin": Physics-Informed Neural Networks (PINNs)
 
 - **Assignment No.:** ITS/DSML/1800
 - **Team:** Team Group No 38 (Lead: Sufia Nasreen)
