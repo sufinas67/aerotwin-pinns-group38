@@ -1,9 +1,9 @@
 # AeroTwin Module 4 — Fluid Flow Final Handoff Guide
 
-**Project:** AeroTwin (`ITS/DSML/1800`, Team Group 38)  
-**Module:** Module 4 — Fluid Flow (2D Unsteady Cylinder Wake PINN)  
-**Branch:** `intern-paresh` (PR #1 -> `main`, kept open for team-lead integration)  
-**Hardware / Runtime:** NVIDIA GeForce RTX 4050 Laptop GPU (6 GB VRAM), PyTorch `2.11.0+cu128`, Python `3.13.15`
+- **Project:** AeroTwin (`ITS/DSML/1800`, Team Group 38)
+- **Module:** Module 4 — Fluid Flow (2D Unsteady Cylinder Wake PINN)
+- **Branch:** `intern-paresh` (PR #1 -> `main`, kept open for team-lead integration)
+- **Hardware / Runtime:** NVIDIA GeForce RTX 4050 Laptop GPU (6 GB VRAM), PyTorch `2.11.0+cu128`, Python `3.13.15`
 
 ---
 
@@ -186,7 +186,7 @@ cd ..
 git diff --check
 ```
 
-> **Note:** `showcase/src/data/projectData.json` (`tests.passed = 21`) reflects the pre-vorticity benchmark record; `tests/test_fluid_flow.py` currently executes **24** tests (including 3 analytical/PINN/scattered vorticity tests).
+> **Note:** `showcase/src/data/projectData.json` (`tests.passed = 24`) is synchronized with `tests/test_fluid_flow.py` (24 passing tests, including 3 analytical/PINN/scattered vorticity tests).
 
 ---
 

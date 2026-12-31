@@ -125,9 +125,9 @@
   },
   "tests": {
     "command": ".venv\\Scripts\\python.exe -m pytest -v tests/test_fluid_flow.py",
-    "passed": 21,
+    "passed": 24,
     "failed": 0,
-    "durationSec": 19.56
+    "durationSec": 32.27
   },
   "limitations": [
     "Downstream wake reconstruction PINN using sparse velocity observations — not a forward cylinder CFD solver.",
