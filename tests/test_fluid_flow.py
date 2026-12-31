@@ -561,3 +561,110 @@ def test_vorticity_non_cartesian_scattered_points() -> None:
     valid = np.isfinite(oz_grid)
     assert valid.any()
     assert np.allclose(oz_grid[valid], 2.0 * omega, atol=1e-10)
+
+
+def test_integration_adapter_success_and_no_torch(tmp_path: Path) -> None:
+    """Adapter generates evaluation_summary.json with Module 3 keys without importing torch."""
+    import json
+    import subprocess
+    import sys
+
+    src_json = tmp_path / "fluid_flow_metrics.json"
+    out_json = tmp_path / "evaluation_summary.json"
+    payload = {
+        "module_name": "Module 4: Fluid Flow",
+        "model_name": "CylinderPINN",
+        "reynolds_number": 100.0,
+        "adam_metrics": {
+            "relative_l2_u": 0.0651,
+            "relative_l2_v": 0.3094,
+            "relative_l2_p_centered": 0.3532,
+        },
+        "lbfgs_metrics": {
+            "relative_l2_u": 0.0395,
+            "relative_l2_v": 0.1457,
+            "relative_l2_p_centered": 0.2499,
+        },
+    }
+    src_json.write_text(json.dumps(payload), encoding="utf-8")
+
+    # Verify integration_adapter.py itself does not import torch in a fresh interpreter
+    code = (
+        "import importlib.util, sys; "
+        "spec = importlib.util.spec_from_file_location('integration_adapter', r'src/fluid_flow/integration_adapter.py'); "
+        "mod = importlib.util.module_from_spec(spec); "
+        "spec.loader.exec_module(mod); "
+        "assert 'torch' not in sys.modules; "
+        f"mod.write_evaluation_summary(r'{src_json}', r'{out_json}'); "
+        "assert 'torch' not in sys.modules"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert proc.returncode == 0
+    assert out_json.is_file()
+
+
+def test_integration_adapter_metric_extraction(tmp_path: Path) -> None:
+    """Adapter extracts L-BFGS metrics to top-level Module 3 keys and preserves nested sections."""
+    import json
+    from src.fluid_flow.integration_adapter import build_evaluation_summary
+
+    src_json = tmp_path / "fluid_flow_metrics.json"
+    payload = {
+        "module_name": "Module 4: Fluid Flow",
+        "adam_metrics": {
+            "relative_l2_u": 0.11,
+            "relative_l2_v": 0.22,
+            "relative_l2_p_centered": 0.33,
+            "per_snapshot": [{"snapshot": 0, "relative_l2_u": 0.11}],
+        },
+        "lbfgs_metrics": {
+            "relative_l2_u": 0.04,
+            "relative_l2_v": 0.08,
+            "relative_l2_p_centered": 0.12,
+            "per_snapshot": [{"snapshot": 0, "relative_l2_u": 0.04}],
+        },
+    }
+    src_json.write_text(json.dumps(payload), encoding="utf-8")
+
+    summary = build_evaluation_summary(src_json)
+    assert summary["module_id"] == "fluid_flow"
+    assert summary["rel_l2_u"] == pytest.approx(0.04)
+    assert summary["rel_l2_v"] == pytest.approx(0.08)
+    assert summary["rel_l2_p_centered"] == pytest.approx(0.12)
+    assert summary["adam_metrics"]["relative_l2_u"] == pytest.approx(0.11)
+    assert summary["adam_metrics"]["per_snapshot"] == payload["adam_metrics"]["per_snapshot"]
+    assert summary["lbfgs_metrics"]["relative_l2_p_centered"] == pytest.approx(0.12)
+
+
+def test_integration_adapter_missing_file(tmp_path: Path) -> None:
+    from src.fluid_flow.integration_adapter import build_evaluation_summary
+
+    with pytest.raises(FileNotFoundError, match="not found"):
+        build_evaluation_summary(tmp_path / "missing.json")
+
+
+def test_integration_adapter_invalid_json(tmp_path: Path) -> None:
+    from src.fluid_flow.integration_adapter import build_evaluation_summary
+
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{not valid json", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Invalid JSON"):
+        build_evaluation_summary(bad_json)
+
+
+def test_integration_adapter_missing_metric_keys(tmp_path: Path) -> None:
+    import json
+    from src.fluid_flow.integration_adapter import build_evaluation_summary
+
+    incomplete = tmp_path / "incomplete.json"
+    incomplete.write_text(
+        json.dumps({
+            "adam_metrics": {"relative_l2_u": 0.1, "relative_l2_v": 0.2, "relative_l2_p_centered": 0.3},
+            "lbfgs_metrics": {"relative_l2_u": 0.05},
+        }),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(KeyError, match="lbfgs_metrics.relative_l2_v"):
+        build_evaluation_summary(incomplete)
