@@ -5,6 +5,25 @@
 - **Domain:** Data Science and Machine Learning
 - **Project Window:** 05/12/2026 to 05/01/2027
 
+## Modular Work Split (1 Module per Member)
+- **Module 1 — Core PINN + Burgers Validation (`src/core/`):** Sufia Nasreen (TL) — 1D viscous Burgers' reference solver, PINN training code, and error evaluation vs. exact/reference solution.
+- **Module 2 — Wing-Spar Beam (`src/beam/`):** Forward solve, stiffness identification, and analysis of why stiffness identification is challenging.
+- **Module 3 — Digital Twin (`src/twin/`):** PINN vs. plain neural network comparison, streaming health tracking, alarm rule, and loss-weighting study.
+- **Module 4 — Fluid Flow (`src/fluid_flow/`):** Data-assimilated Navier-Stokes benchmark + cylinder-wake reconstruction and dashboard.
+
+## Repository Structure
+- `src/core/` — Core PINN & Burgers validation scripts
+- `src/beam/` — Wing-spar beam solver & stiffness identification
+- `src/twin/` — Digital twin health tracking & studies
+- `src/fluid_flow/` — Fluid flow & wake analysis scripts
+- `data/` — Local datasets (large `.mat` files kept out of git via `.gitignore`)
+- `results/` — Experiment outputs, metrics, and plots
+- `docs/` — Documentation and reports
+
+## Team Workflow & Rules
+- Each member owns their assigned module folder and commits only to their own branch (`intern-<name>`).
+- Shared files (`README.md`, final report) are coordinated by the Team Lead (`intern-sufia`) to prevent merge conflicts.
+
 ## Overview
 Initial workspace and baseline setup for the **AeroTwin** Physics-Informed Neural Networks (PINNs) project under Infotact Solutions.
 
@@ -85,10 +104,3 @@ Tested on `NVIDIA GeForce RTX 4050 Laptop GPU` (6 GB VRAM), PyTorch `2.11.0+cu12
 
 # Launch the standalone React showcase dashboard
 cd showcase; npm run dev
-```
-
-### 12. Technical Limitations
-- **Downstream Wake Reconstruction Only:** Uses sparse wake velocity observations (`boundary = 0.0`, `initial = 0.0`); not a complete forward cylinder CFD solver.
-- **Temporal Edge Errors:** Snapshots `0` (`t = 0.0`) and `199` (`t = 19.9`) show higher error than interior snapshots (`50, 100, 150`) because no explicit initial-condition loss is enforced.
-- **Per-Snapshot Pressure Centering:** Removes a constant offset per snapshot, masking any slow temporal drift in the pressure gauge.
-- **CUDA Warm-Start Resume:** `torch.use_deterministic_algorithms(True)` is not enabled, so CUDA resume is a reproducible warm-start rather than guaranteed bit-exact continuation.
