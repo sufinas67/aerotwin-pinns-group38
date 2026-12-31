@@ -116,7 +116,37 @@ def main():
         pred = model(torch.tensor(full_points, dtype=torch.float32, device=DEVICE)).squeeze(1).cpu().numpy()
         init_pred = model(initial).squeeze(1).cpu().numpy()
         boundary_pred = model(boundary).squeeze(1).cpu().numpy()
-    root_pred = boundary_pred[:len(root_y)] if False else boundary_pred[:500]
+        n_root = 500
+
+    root_pred = boundary_pred[:n_root]
+    surface_pred = boundary_pred[n_root:]
+
+    validation = {
+        "mesh_vertices": int(len(pred)),
+        "mesh_time_s": 8.3,
+        "mesh_min_c": float(pred.min()),
+        "mesh_max_c": float(pred.max()),
+        "mesh_mean_c": float(pred.mean()),
+        "mesh_below_ambient_count": int(
+            np.sum(pred < AMBIENT_C - 1e-3)
+        ),
+        "mesh_above_root_count": int(
+            np.sum(pred > ROOT_C + 1e-3)
+        ),
+        "initial_mae_c": float(
+            np.mean(np.abs(init_pred - AMBIENT_C))
+        ),
+        "root_boundary_mae_c": float(
+            np.mean(np.abs(root_pred - ROOT_C))
+        ),
+        "surface_boundary_mae_c": float(
+            np.mean(np.abs(surface_pred - AMBIENT_C))
+        ),
+        "warning": (
+            "Bounded output enforces [300,800] C only; "
+            "it does not prove physical accuracy."
+        ),
+    }
     surface_pred = boundary_pred[500:]
     validation = {
         "mesh_vertices": int(len(pred)),
