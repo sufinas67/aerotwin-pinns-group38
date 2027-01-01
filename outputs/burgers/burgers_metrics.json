@@ -1,0 +1,15 @@
+{
+  "module": "Module 1 - Core PINN + Burgers Validation",
+  "viscosity_nu": 0.003183098861837907,
+  "grid_shape": [
+    21,
+    101
+  ],
+  "relative_l2_error": 0.409442,
+  "rmse": 0.249137,
+  "max_abs_error": 1.017503,
+  "artifacts": [
+    "outputs/burgers/burgers_spacetime_comparison.png",
+    "outputs/burgers/burgers_time_slices.png"
+  ]
+}

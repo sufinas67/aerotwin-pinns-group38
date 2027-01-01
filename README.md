@@ -104,3 +104,77 @@ Tested on `NVIDIA GeForce RTX 4050 Laptop GPU` (6 GB VRAM), PyTorch `2.11.0+cu12
 
 # Launch the standalone React showcase dashboard
 cd showcase; npm run dev
+
+
+
+
+---
+
+## Module 3 – Digital Twin Dashboard (Piyush Kumar)
+
+**Location:** `src/twin/`
+
+### Overview
+
+Module 3 implements an interactive Digital Twin Dashboard integrating a React + Vite frontend with a Python FastAPI backend. It supports model comparison, sensor monitoring, threshold-based alarms, loss analysis and 3D turbine blade temperature visualization.
+
+### Backend (`src/twin/backend/`)
+
+- `main.py` – FastAPI application and API endpoints.
+- `comparison.py` – PINN and baseline model comparison.
+- `monitoring.py` – Sensor monitoring.
+- `alarms.py` – Threshold-based alarm detection.
+- `loss_analysis.py` – Training loss analysis.
+- `pinn_model.py` – PINN model implementation.
+- `train_pinn.py` – PINN training workflow.
+- `requirements.txt` – Backend dependencies.
+
+### Frontend (`src/twin/frontend/`)
+
+- `src/App.jsx` – Main dashboard interface.
+- `src/Blade3D.jsx` – 3D turbine blade visualization.
+- `src/index.css` – Dashboard styling.
+- `src/main.jsx` – React entry point.
+- `package.json` – Frontend dependencies and scripts.
+
+### Key Features
+
+1. Model Comparison – Compare PINN and baseline model performance.
+2. Sensor Monitoring – Display sensor readings.
+3. Threshold-Based Alarms – Identify abnormal readings.
+4. Loss Analysis – Examine training loss components.
+5. 3D Blade Visualization – Display blade geometry and temperature distribution.
+6. FastAPI Integration – Connect frontend and backend.
+7. PINN Training – Train the heat PINN and generate training history.
+
+### How to Run Module 3
+
+**1. Start the backend**
+
+```bash
+cd src/twin/backend
+python -m pip install -r requirements.txt
+python -m uvicorn main:app --reload
+```
+
+API documentation: `http://127.0.0.1:8000/docs`
+
+**2. Start the frontend** (in a second terminal)
+
+```bash
+cd src/twin/frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`.
+
+**3. Train the PINN**
+
+From the repository root:
+
+```bash
+python -m src.twin.backend.train_pinn
+```
+
+**Note:** Demo sensor readings and simulated values must not be presented as real-world measurements or scientifically validated predictions.
