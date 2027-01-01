@@ -1,5 +1,4 @@
-"""
-Shared Module Interface Contracts for AeroTwin: PINNs (Group 38)
+﻿"""Shared Module Interface Contracts for AeroTwin: PINNs (Group 38)
 Maintainer: Sufia Nasreen (Team Lead, intern-sufia)
 """
 
@@ -28,29 +27,41 @@ MODULE_CONTRACTS: Dict[str, ModuleContract] = {
             "evaluate_burgers.py",
             "visualize_burgers.py",
             "milestone_check.py",
+            "run_benchmarks.py",
         ],
         validation_metric="relative_l2_error_vs_cole_hopf",
     ),
     "beam": ModuleContract(
         module_id="module-2-beam",
         directory="src/beam",
-        branch_prefix="intern-",
-        required_artifacts=["beam_pinn.py", "evaluate_beam.py"],
+        branch_prefix="intern-varsha",
+        required_artifacts=[
+            "results/beam/forward_results.json",
+        ],
         validation_metric="deflection_l2_error",
     ),
     "twin": ModuleContract(
         module_id="module-3-twin",
         directory="src/twin",
-        branch_prefix="intern-",
-        required_artifacts=["twin_sync.py", "state_metrics.py"],
+        branch_prefix="intern-piyush",
+        required_artifacts=[
+            "backend/main.py",
+            "backend/train_pinn.py",
+            "frontend/src/App.jsx",
+        ],
         validation_metric="state_reconstruction_rmse",
     ),
     "flow": ModuleContract(
         module_id="module-4-flow",
-        directory="src/flow",
-        branch_prefix="intern-",
-        required_artifacts=["flow_pinn.py", "wake_validation.py"],
-        validation_metric="velocity_field_l2_error",
+        directory="src/fluid_flow",
+        branch_prefix="intern-paresh",
+        required_artifacts=[
+            "physics.py",
+            "train.py",
+            "evaluate.py",
+            "results/fluid_flow/fluid_flow_metrics.json",
+        ],
+        validation_metric="rel_l2_u_v_p_centered",
     ),
 }
 
